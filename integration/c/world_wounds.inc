@@ -76,8 +76,154 @@ static unsigned world_wound_holds_action(void *target,void *status,unsigned grou
     return 1;
 }
 
+#if ML_ASCENDANCE_PROTOTYPE
+typedef struct {
+    void *actor,*target,*status;
+    unsigned uid,area,species,quest,phase,queued,idle,from;
+    float start,until;
+} Recoil61;
+static Recoil61 recoil61;
+static volatile unsigned trace61[12];
+static void recoil61_begin(void *a)
+{
+    void *t=radiance_pursuit.target,*s=radiance_pursuit.status;
+    if(!t||!s||!pursuit_target53(t)||!world_original_monster_action)return;
+    recoil61=(Recoil61){.actor=a,.target=t,.status=s,.uid=radiance_pursuit.uid,
+        .area=byte(a,AREA),.species=u16(s,0x1b6),.quest=ascendance.quest,
+        .phase=1,.start=world_elapsed,.until=world_elapsed+10.f};
+    ++trace61[0];
+    for(unsigned i=1;i<12;i++)trace61[i]=0;
+    trace61[1]=1;
+}
+static unsigned recoil61_valid(void)
+{
+    Recoil61 *h=&recoil61;
+    return h->phase&&world.actor==(u32)(uptr)h->actor&&h->quest==ascendance.quest&&
+        h->area==ascendance.area&&h->area!=255&&byte(h->actor,AREA)==h->area&&
+        world_monster(h->uid)==h->target&&word(h->target,0x1428)==(u32)(uptr)h->status&&
+        byte(h->target,AREA)==h->area&&byte(h->status,0x1b5)==h->uid&&
+        u16(h->status,0x1b6)==h->species&&(int)word(h->status,0x370)>0;
+}
+static void recoil61_finish(void)
+{
+    if(recoil61.phase!=1||radiance_pursuit.target!=recoil61.target||
+       radiance_pursuit.status!=recoil61.status)return;
+    trace61[1]=recoil61.phase=2;
+    trace61[5]=(unsigned)((world_elapsed-recoil61.start)*1000.f+.5f);
+    recoil61.until=world_elapsed+.50f;
+}
+static unsigned recoil61_live(void)
+{
+    if(world_elapsed<recoil61.start||world_elapsed>=recoil61.until)return 0;
+    if(recoil61.phase==2)return 1;
+    if(radiance_pursuit.target!=recoil61.target||radiance_pursuit.status!=recoil61.status||
+       !radiance_pursuit.independent)return 0;
+    if(world.move==W_THRUST&&ascendance.radiance==RADIANCE_CHASE)
+        return !radiance_pursuit.brake_cancel;
+    if(world.move!=W_SMALL||ascendance.radiance!=RADIANCE_FOLLOW)return 0;
+    if(world.slot==PURSUIT_SECOND_SLOT)return radiance_pursuit.rewarded;
+    return world.slot==PURSUIT_FIRST_SLOT&&(radiance_pursuit.rewarded||
+        u16(recoil61.actor,MOTION)!=0x500+PURSUIT_FIRST_SLOT||
+        real(recoil61.actor,FRAME)<PURSUIT_FIRST_HIT_END);
+}
+static void recoil61_tick(void *a)
+{
+    if(!recoil61.phase)return;
+    if(a!=recoil61.actor||!recoil61_valid()){
+        trace61[1]=recoil61.phase=0;trace61[8]=1;return;
+    }
+    if(recoil61_live())return;
+    Recoil61 old=recoil61;
+    trace61[1]=recoil61.phase=0;trace61[8]=old.phase==2?2:3;
+    trace61[6]=(unsigned)((world_elapsed-old.start)*1000.f+.5f);
+    /* Replay only the original neutral exit, never an old attack. */
+    if(old.queued&&u16(old.target,0x73e0)==old.from&&!u16(old.status,0x3ae)){
+        trace61[7]=1;
+        world_original_monster_action(old.target,0,old.idle,2);
+    }
+}
+static unsigned recoil61_block(void *target,void *status,unsigned group,unsigned action,unsigned mode)
+{
+    if(!recoil61.phase||target!=recoil61.target||status!=recoil61.status||
+       !recoil61_valid()||!recoil61_live())return 0;
+    unsigned current=u16(target,0x73e0),g=current&255;
+    if(group>=10||u16(status,0x3ae))return 0;
+    if(g!=10&&g!=11&&g!=0)return 0;
+    if(!group){
+        if(!g||mode!=2||action>1)return 0;
+        recoil61.queued=1;recoil61.idle=action;recoil61.from=current;
+        ++trace61[2];
+    }else ++trace61[3];
+    trace61[4]=current;
+    return 1;
+}
+#endif
+static volatile unsigned log71[193];
+static void note71(void *t,unsigned event,unsigned arg,unsigned mode){
+    if(!t||world.move!=W_BIG||!ascendance_independent_flash()||!world.actor)return;
+    void *s=(void *)(uptr)word(t,0x1428);
+    if(!s)return;
+    unsigned n=log71[0],i=1+12*(n%16);
+    log71[i]=radiance_flash_id; log71[i+1]=event;log71[i+2]=(unsigned)(1000*world_elapsed);
+    log71[i+3]=(unsigned)(real((void *)(uptr)world.actor,FRAME)*1000+.5f);
+    log71[i+4]=u16(t,0x73e0);log71[i+5]=u16(s,0x3ae);log71[i+6]=byte(s,0x3b2);
+    log71[i+7]=arg;log71[i+8]=mode;log71[i+9]=word(s,0x370);
+    log71[i+10]=ascendance.flash_offset_owner==t;log71[i+11]=byte(s,0x1b5);
+    log71[0]=n+1;
+}
+/* Verified quest 404 target (main + 0x17dc3c8): only the observed 7/2 -> 1/27 mode 0 transition.
+ * A real incoming collision is still required. Never replay a stale action. */
+static struct {void *t,*s,*a;unsigned id,quest,area,uid;float start;} defer72;
+/* Capture the real contact independently of the consumable chase target. */
+static struct {void *t,*s;unsigned id,uid;float time;} contact74;
+static void resume72(void *a){
+    if(!defer72.t)return;
+    __typeof__(defer72) d=defer72;
+    if(a!=d.a||world.actor!=(u32)(uptr)a||ascendance.quest!=d.quest||
+       ascendance.area!=d.area||world_monster(d.uid)!=d.t||
+       word(d.t,0x1428)!=(u32)(uptr)d.s||byte(d.t,AREA)!=d.area||
+       byte(d.s,0x1b5)!=d.uid||(int)word(d.s,0x370)<=0||
+       u16(d.s,0x3ae)||u16(d.t,0x73e0)!=519||world_elapsed<d.start){
+        defer72.t=0;return;
+    }
+    if(radiance_flash_id==d.id&&ascendance_independent_flash()&&
+       real(a,FRAME)<34.f&&world_elapsed-d.start<.38f)return;
+    defer72.t=0;
+    note71(d.t,6,6913,0);
+    world_original_monster_action(d.t,1,27,0);
+}
 static int world_monster_action(void *target,unsigned group,unsigned action,unsigned mode)
 {
+    /* Cover the existing body-contact tail through F34, without
+     * extending either counter gate or refreshing the deadline. */
+    if(group==1&&action==27&&!mode&&target&&defer72.t==target&&
+       defer72.id==radiance_flash_id&&world_elapsed>=defer72.start&&
+       world_elapsed-defer72.start<.38f&&u16(target,0x73e0)==519&&
+       world_monster(defer72.uid)==target&&word(target,0x1428)==(u32)(uptr)defer72.s&&
+       !u16(defer72.s,0x3ae)&&(int)word(defer72.s,0x370)>0&&ascendance_independent_flash()&&
+       world.actor==(u32)(uptr)defer72.a&&real(defer72.a,FRAME)<34.f)return 0;
+    if(group==1&&action==27&&!mode&&target&&world.actor&&
+       word(target,0)==main_base+0x17dc3c8&&u16(target,0x73e0)==519&&
+       ascendance_independent_flash()&&lead52()&&!ascendance.flash_offset_owner&&
+       contact74.t==target&&contact74.id==radiance_flash_id&&
+       world_elapsed>=contact74.time&&world_elapsed-contact74.time<.20f&&
+       world_monster(contact74.uid)==target&&word(target,0x1428)==(u32)(uptr)contact74.s&&
+       (int)word(contact74.s,0x370)>0&&!u16(contact74.s,0x3ae)&&
+       ascendance_flash_offset_window(real((void *)(uptr)world.actor,FRAME))){
+        if(!defer72.t){
+            defer72=(__typeof__(defer72)){target,contact74.s,(void *)(uptr)world.actor,
+                radiance_flash_id,ascendance.quest,ascendance.area,contact74.uid,world_elapsed};
+            note71(target,5,6913,0);
+        }
+        if(defer72.t==target&&defer72.id==radiance_flash_id&&world_elapsed-defer72.start<.38f)return 0;
+    }
+    if(group==1&&action==27&&target&&u16(target,0x73e0)==519)
+        note71(target,7,word(target,0)-main_base,(lead52()?1:0)|(contact74.t==target?2:0)|
+          (contact74.id==radiance_flash_id?4:0)|(world_monster(contact74.uid)==target?8:0));
+    note71(target,2,(action<<8)|group,mode);
+#if ML_ASCENDANCE_PROTOTYPE
+    if(recoil61_block(target,(void *)(uptr)word(target,0x1428),group,action,mode))return 0;
+#endif
     void *status=(void *)(uptr)word(target,0x1428);
     if(world_wound_holds_action(target,status,group,action))return 0;
     return world_original_monster_action(target,group,action,mode);
@@ -164,6 +310,8 @@ static int world_monster_reaction(void *target)
         }
     }
 #if ML_ASCENDANCE_PROTOTYPE
+        void *st71=(void *)(uptr)word(target,0x1428);
+        if(st71&&u16(st71,0x3ae))note71(target,3,0,0);
         unsigned pending=ascendance_reaction_before(target);
         unsigned before=pending?u16(target,0x73e0):0;
         if(ascendance_independent_flash()){
@@ -430,6 +578,7 @@ static void world_finish_focus_burst(void *actor,float frame)
 #endif
 }
 
+volatile unsigned source211[12], ledger249[1+16*10];
 static void world_monster_wound_damage(void *manager,void *attack,void *target,void *point,
                                        void *v1,void *v2,void *part,void *shape)
 {
@@ -452,6 +601,28 @@ static void world_monster_wound_damage(void *manager,void *attack,void *target,v
             }
         }
     }
+    // Record owner before filtering; keep native damage untouched.
+    if(attack&&target&&world.slot==109&&target==radiance_pursuit.target){
+        /* Side-channel only. Keep overlapping external dispatches even if
+           the host samples after both and HP commits next update. */
+        volatile unsigned *row=ledger249+1+10*(ledger249[0]&15);
+        const void *life=(const void *)(uptr)word(target,0x1428);
+        row[0]=sample_sequence;row[1]=word(attack,0xc);row[2]=byte(attack,0x10);
+        row[3]=byte(attack,0x6e);row[4]=word(attack,0x70);row[5]=world.actor;
+        row[6]=life?word(life,0x370):0;row[7]=part?byte(part,8):255;
+        row[8]=trace62[0];row[9]=u16(attack,0x34);ledger249[0]++;
+        source211[0]++;
+        source211[1]=word(attack,0xc);
+        source211[2]=world.actor;
+        source211[3]=byte(attack,0x10);
+        source211[4]=sample_sequence;
+        source211[5]=part?byte(part,8):255;
+        source211[6]=trace62[0];
+        source211[7]=status?word(status,0x370):0;
+        if(source211[1]!=world.actor||source211[3]!=0){
+            source211[8]++;source211[9]=source211[1];source211[10]=source211[3];source211[11]=sample_sequence;
+        }
+    }
     const void *previous_scale=world_wound_scaled_attack;
     world_wound_scaled_attack=0;
     if(threshold&&threshold<=20000&&world.move!=W_FOCUS){
@@ -460,7 +631,18 @@ static void world_monster_wound_damage(void *manager,void *attack,void *target,v
            monster->parts[region].until>world_elapsed)
             world_wound_scaled_attack=attack;
     }
+    const void *saved66=watch66;
+    unsigned oldscale66=scaled66,oldbase66=base66;
+    unsigned tracked66=attack&&status&&world.move==W_SMALL&&world.slot==PURSUIT_SECOND_SLOT&&
+        ascendance.radiance==RADIANCE_FOLLOW&&radiance_pursuit.independent&&
+        !ascendance.double_cut&&ascendance_owned_blade(attack)&&pursuit_target53(target);
+    unsigned hp66=tracked66?word(status,0x370):0;
+    unsigned wound66=tracked66&&world_wound_scaled_attack==attack;
+    watch66=tracked66?attack:0;
+    scaled66=base66=0;
     world_original_monster_damage(manager,attack,target,point,v1,v2,part,shape);
+    unsigned result66=scaled66,native66=base66;
+    watch66=saved66;scaled66=oldscale66;base66=oldbase66;
     world_wound_scaled_attack=previous_scale;
     if(!threshold||threshold>20000||word(target,0x1428)!=(u32)(uptr)status)return;
     unsigned after=u16(status,0x488+2*region);
@@ -468,17 +650,57 @@ static void world_monster_wound_damage(void *manager,void *attack,void *target,v
     if(!damage||damage>2000)return;
 #if ML_ASCENDANCE_PROTOTYPE
     if(ascendance_flash_attack(attack)){
+        if(lead52()&&ascendance_independent_flash()&&u16(target,0x73e0)==519)
+            contact74=(__typeof__(contact74)){target,status,radiance_flash_id,byte(status,0x1b5),world_elapsed};
+        note71(target,1,region,damage);
 #if ML_WORLD_PRESENTATION
         if(!ascendance.radiance_hit&&ascendance_independent_flash())
             world_radiance_contact_fx(actor,point);
 #endif
         ascendance_flash_target(actor,attack,target,status,region,point);
     }
+#if ML_WORLD_PRESENTATION && ML_RECOMP_RUNTIME == 1
+    if(point&&ascendance_owner(actor)&&radiance_pursuit.independent&&
+       ascendance.radiance==RADIANCE_FOLLOW&&world.move==W_SMALL&&world.slot==PURSUIT_FIRST_SLOT&&
+       pursuit_target53(target)&&!radiance_pursuit.rewarded&&ascendance_owned_blade(attack)&&ml_radiance_embers_ready())
+    {
+        world_pursuit_fan_begin(actor,target,(const float *)point,1);
+        world_pursuit_emit(actor,(const float *)point,1);
+        world_pursuit_lens_hit(actor,(const float *)point,0);
+    }
+    if(point&&ascendance_owner(actor)&&radiance_pursuit.independent&&
+       ascendance.radiance==RADIANCE_FOLLOW&&world.move==W_SMALL&&world.slot==PURSUIT_SECOND_SLOT&&
+       !ascendance.double_cut&&!pulse62&&ascendance_owned_blade(attack))
+    {
+        world_pursuit_fan_begin(actor,target,(const float *)point,0);
+
+    }
+#endif
+    if(damage&&world.move==W_SMALL&&world.slot==PURSUIT_SECOND_SLOT&&
+       ascendance.radiance==RADIANCE_FOLLOW&&radiance_pursuit.independent&&
+       !ascendance.double_cut&&ascendance_owned_blade(attack)&&pursuit_target53(target)){
+        unsigned i=pulse62?pulse62:6;
+        if(tracked66&&i>=1&&i<=6){
+            volatile unsigned *q=contact66+(i-1)*10;
+            q[0]=region+1;q[1]=hp66;q[2]=word(status,0x370);
+            q[3]=native66;q[4]=result66;q[5]=wound66;
+            q[6]=u16(attack,0x38);q[7]=ascendance.remaining>0;
+            q[8]=(unsigned)(real(actor,FRAME)*1000.f+.5f);
+            q[9]=damage;
+        }
+        if(point&&i>=1&&i<=6){
+            for(unsigned k=0;k<3;k++)spot258[i-1][k]=((const float *)point)[k];
+            spray258[i-1]=1;
+        }
+        trace62[12+i]+=damage;
+        ++trace62[18+i];
+        trace62[24+i]=(unsigned)((world_elapsed-join62)*1000.f+.5f);
+    }
     ascendance_hit(actor,attack,target,0,damage);
     if(world.move==W_RELEASE&&ascendance.release_power==170&&ascendance_owned_blade(attack))
         world_release_credit(target,status,damage,u16(attack,0x38));
     if(ascendance_owner(actor)&&ascendance_owned_blade(attack))
-        ascendance_musou_mark(target,status,region,(const float *)point,damage);
+        ascendance_musou_mark(target,status,region,(const float *)point,damage,part);
 #endif
     world_wound_owner(actor);
     WMonsterWounds *monster=wilds_wounds+slot;
@@ -530,6 +752,7 @@ static void world_monster_wound_damage(void *manager,void *attack,void *target,v
     w->progress+=damage;
     if(w->progress>=opening){
         world_wound_anchor(w,target,part,(const float *)point);
+        note71(target,4,region,w->progress);
         w->until=world_elapsed+90;
         log_event("wilds_wound_open",world.actor,(u32)(uptr)target,region,w->progress);
         w->progress=0;

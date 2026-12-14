@@ -1,5 +1,40 @@
 # 荒野太刀 · 凌越扩展 · MHGU Recomp
 
+[下载 FX294c 四平台预发布包](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/tag/v0.353-FX294c)
+
+## 凌越扩展 FX294c 四平台预发布版
+
+本次集中更新增幅纳刀【光芒】、一闪、普通抵消斩、追击二刀与无双连斩。调整了握刀与刀鞘轨迹、刀光包覆、命中火星、增幅护腕的状态颜色，以及战斗音乐下的拔刀、蓄力、连击和合鞘声。登龙接练气解放斩的多层尾音已收短。
+
+### 下载与安装
+
+先备份旧模组和存档，选择对应平台的完整 ZIP。只在需要时再下载同平台的 **R-ZR-Swap** 补丁。补丁内有恢复默认文件。GitHub 自动生成的源码压缩包不含可直接安装的模组。
+
+- **Windows-Recomp** 适用 Windows x64 的 MHGU Recomp **0.21.7** 独立副本，含专用宿主和 Forge。按《安装与按键说明》设置独立存档，运行 `Start-Lingyue.cmd`。请勿混用旧版 0.17.9 后处理补丁。切换键位时一起覆盖补丁中的 mods 和 lingyue-check.json。
+- **Android-Recomp** 使用安卓完整包，在 Files 页导入。安卓握刀表和动作档独立生成，请勿跨平台替换。
+- **Eden** 也供 Ryujinx 使用。准备好 Forge，将 Wilds-LS-World 放入 GU 的模组目录。
+- **Switch-Atmosphere** 请先备份对应游戏的 contents 目录，保留 Forge 前置，将 atmosphere 合并至 SD 卡根目录。
+
+### 实测范围
+
+Windows 独立副本实测默认 R 和互换 ZR 均能使出气刃斩，收刀奔跑仍使用方向＋R，并已检查恢复默认。任务 306 的受控站位测试中，无双主体 20 个攻击窗口均有扣血及命中声。最终版登龙接练气解放斩的复测未出现满幅采样。无双记录来自上一轮候选，其涉及的 17 种插件音频与本版逐项一致。自然狩猎、破伤后续和全部怪物曲目尚未完整验证。
+
+Android、Eden 和 Switch 完成编译、资源与回退校验，未实机验证。Windows 专用宿主的画面后处理不适用于这三个平台。请在独立环境试用，遇到问题时退出游戏并恢复备份。
+
+### 编译此标签的插件
+
+沿用仓库 Rust 与 ARM 工具链。先从 Windows 完整包取出默认键位插件，运行 `python scripts/prepare-fx294c.py 路径/mhw_ls_rebuild.nro`。脚本校验插件哈希后在本地准备编译所需的五张图集。然后设置以下构建参数，再按 [构建步骤](scripts/RELEASE.md) 分别构建。
+
+```powershell
+$env:ML_RADIANCE_IMPACT_FX = '1'
+$env:LINGYUE_CAPTURE32 = '1'
+```
+
+动作、音库与专用宿主随对应平台的 Release 提供。Android 使用本标签的 charge_pose_grips_android.h。不要把其他平台的动作档复制到安卓。下方旧版本记录仅供查阅，安装以本次压缩包说明为准。
+
+## 历史文档
+
+
 将《怪物猎人 荒野》的太刀动作移植到 MHGU，支持六种狩猎风格。公会可使用特殊纳刀、居合和见切。勇气使用原生纳刀，蓝刃可使用刚气刃 GP、赤刃连段和消耗勇气槽的红刃见切。
 
 ## 安装与按键

@@ -4,3 +4,8 @@
 __pycache__/
 /wilds-port/assets/
 /wilds-port/build/
+/integration/src/boost_hud_nvn.rgba
+/integration/src/parry_smoke.rgba
+/integration/src/pursuit_arc14.rgba
+/integration/src/pursuit_atlas.rgba
+/integration/src/pursuit_ember.rgba

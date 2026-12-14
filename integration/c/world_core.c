@@ -822,7 +822,7 @@ WDecision w_step(WState *s,const WObservation *o)
 #endif
     unsigned sheathing=s->move==W_SHEATHE_END;
 #if ML_WILDS_MOVES
-    sheathing|=(s->source==917&&b->animation_frame>=W_ROUND_SHEATHE_FRAME)||(s->source==904&&b->animation_frame>=W_RELEASE_SHEATHE_FRAME);
+    sheathing|=(s->source==917&&b->animation_frame>=W_DEMO_ROUND_SEAT)||(s->source==904&&b->animation_frame>=W_RELEASE_SHEATHE_FRAME);
 #endif
     if(!o->alive||(!o->drawn&&!sheathing)||!o->resources_ready){if(!s->move){s->controls=(WControls){0};s->foresight_press.motion=0;s->wilds_charge_link=0;s->wilds_charge_open=0;s->wilds_chain_source=0;s->spirit_crimson_pending=0;return d;}d=combine(d,w_leave(s));d.kind=W_ABORT;return d;}
     w_keys_tick(&s->keys,b);

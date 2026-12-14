@@ -39,7 +39,7 @@ static void wilds_spirit_direction(WState *s,const MLObservation *b)
 
 static WDecision wilds_moving_spirit_two(WState *s,const WObservation *o)
 {
-    unsigned heading=directional_facing(o,s->wilds_direction_input);
+    unsigned heading=o->has_focus_heading?o->focus_camera_heading:s->wilds_direction_heading;
     int angle=ml_heading_delta(s->wilds_direction_input,heading);
     unsigned source=angle>24576||angle< -24576?W_SPIRIT_TWO_BACK:
         angle>=8192?W_SPIRIT_TWO_LEFT:angle<=-8192?W_SPIRIT_TWO_RIGHT:W_SPIRIT_TWO_FORWARD;
@@ -109,7 +109,9 @@ static WDecision wilds_spirit(WState *s,const WObservation *o,unsigned crimson_s
             /* Moving II occupies the same link as native action 23. */
             unsigned step=s->source==W_SPIRIT_TWO_FORWARD&&s->wilds_r_direction&&o->ascendance_active;
             unsigned heading=s->wilds_direction_input;
+            unsigned manual=s->wilds_r_direction&&!step&&!o->valor&&!o->has_focus_heading;
             WDecision d=wilds_native(s,o,o->valor?136:26);
+            if(manual){d.heading=heading;d.manual196=1;}
             d.dividing_step_requested=step;
             d.dividing_step_heading=heading;
             return d;
@@ -525,6 +527,15 @@ static WDecision wilds_step(WState *s,const WObservation *o)
         if(s->wilds_thrust_buffer>0)s->wilds_thrust_buffer-=dt;
         if(s->wilds_r_wait>0)s->wilds_r_wait-=dt;
     }
+    /* Demo bank 20: full charge uses 321 up to F23, then 213/292 at F17.
+     * The bridge owns no attack rows. Keep ordinary Spirit III on its F0 route. */
+    if(s->source==916){
+        if(frame<20.f)return (WDecision){0};
+        WDecision next=wilds_phase(s,o,917);
+        next.start=s->entry_start=17.f;next.blend=4;
+        s->wilds_charge_carry_source=917;
+        return next;
+    }
     unsigned charge_window=wilds_charge_window(s,o);
     unsigned charged_three=s->source==902;
     unsigned fast_full=(charged_three||(s->move==W_CHIJIN&&s->source==907))&&o->rank==3&&!o->valor;
@@ -540,6 +551,12 @@ static WDecision wilds_step(WState *s,const WObservation *o)
             s->wilds_bridge_hold+=dt;
             s->wilds_charge_link=s->source==902?4:wilds_spirit_is_two(s->source)?3:2;
             float threshold=w_charge_gesture_time(s);
+            /* 467 -> 212 observed. Match tap/hold handling on directional finishers. Let a six-tick tap release before charge takes over.
+             * The hold cutoff is a GU input allowance, not a measured Demo key time. */
+            if(s->move==W_FOCUS&&s->wilds_focus_break&&
+               (s->source==914||s->source==W_FOCUS_LEFT||
+                s->source==W_FOCUS_RIGHT||s->source==W_FOCUS_BACK)&&
+               !o->valor&&spirit_available(o,20)&&threshold<.32f)threshold=.32f;
             if(frame>=charge_window&&s->wilds_bridge_hold+1.e-5f>=threshold)
                 return wilds_charge(s,o,s->wilds_charge_link);
         }else s->wilds_bridge_hold=0;
@@ -588,8 +605,8 @@ static WDecision wilds_step(WState *s,const WObservation *o)
                 WDecision d=wilds_native(s,o,o->valor?116:23);
                 return wilds_charge_result(s,d,elapsed);
             }
-            WDecision release=wilds_phase(s,o,stage==4?917:902);
-            if(stage==4)release.blend=8;
+            WDecision release=wilds_phase(s,o,stage==4?(ready?916:917):902);
+            if(stage==4){release.blend=ready?6:10;if(ready)release.speed=1.04f;}
             return wilds_charge_result(s,release,elapsed);
         }
         WDecision d={0};
@@ -707,7 +724,13 @@ static WDecision wilds_step(WState *s,const WObservation *o)
     /* Buffer the final twelve recovery frames so an early evade tap is not
      * swallowed by the native request filter while our action owns the slot. */
     unsigned release_sheathe=s->move==W_RELEASE&&!s->drawn_release;
-    if((pressed&ML_B)&&!(b->held&ML_ZR)&&frame+12>=clip->cancel){
+    /* The drawn release closes at frame 106, before the shared clip's own cancel
+     * (126), so it opens its follow-up window earlier: X slash, A thrust, X+A
+     * fade, B roll, R spirit follow-up and R+B special sheathe all chain there
+     * while the blade stays out. */
+    unsigned release_cancel=s->move==W_RELEASE&&s->drawn_release?
+        (unsigned)W_DRAWN_RELEASE_CANCEL:clip->cancel;
+    if((pressed&ML_B)&&!(b->held&ML_ZR)&&frame+12>=release_cancel){
         s->wilds_roll_buffer=release_sheathe?.5f:.25f;s->wilds_roll_mod=b->held&ML_R;
         s->wilds_roll_heading=b->magnitude>=50?b->input_heading:b->heading;
     }
@@ -808,7 +831,11 @@ static WDecision wilds_step(WState *s,const WObservation *o)
         }
     }
     if(s->move==W_FOCUS&&s->wilds_focus_break){
-        if(s->source==905&&frame>=50)return wilds_phase(s,o,913);
+        if(s->source==905&&frame>=50){
+            WDecision thrust=wilds_phase(s,o,913);
+            thrust.blend=8;
+            return thrust;
+        }
         if(s->source==913&&frame>=84){
             unsigned next=914;
             if(b->magnitude>=50){
@@ -823,16 +850,15 @@ static WDecision wilds_step(WState *s,const WObservation *o)
        !(s->move==W_FOCUS&&s->wilds_focus_break&&(s->source==905||s->source==913))){
         if(b->held&~ML_X)s->spirit_crimson_pending=0;
         else if(pressed&ML_X)wilds_queue_spirit_crimson(s,W_SPIRIT_CRIMSON_INPUT,b->input_heading,b->magnitude);
-        if(s->spirit_crimson_pending&&(frame>=clip->cancel||(s->move==W_RELEASE&&frame>=W_RELEASE_RECOVERY_CANCEL))){
+        if(s->spirit_crimson_pending&&(frame>=release_cancel||
+               (s->move==W_RELEASE&&frame>=W_RELEASE_RECOVERY_CANCEL))){
             WObservation next=*o;
             next.base.input_heading=s->spirit_crimson_input;
             next.base.magnitude=s->spirit_crimson_magnitude;
             return w_wilds_enter(s,&next,W_CHIJIN);
         }
     }
-    if(s->drawn_release&&frame>=W_DRAWN_RELEASE_END)
-        return wilds_charge_recover(s,o);
-    if(frame>=clip->cancel){
+    if(frame>=release_cancel){
         if((pressed&(ML_X|ML_A))&&(b->held&(ML_X|ML_A|ML_R|ML_ZR))==(ML_X|ML_A)){
             return wilds_native(s,o,w_wilds_fade_action(o));
         }
@@ -849,6 +875,9 @@ static WDecision wilds_step(WState *s,const WObservation *o)
         if((pressed&ML_X)&&s->move!=W_CHIJIN)return wilds_native(s,o,0);
         if(pressed&ML_A)return wilds_native(s,o,s->move==W_SLIDE?4:25);
     }
+    /* Nothing chained: the drawn release closes into the drawn idle. */
+    if(s->drawn_release&&frame>=W_DRAWN_RELEASE_END)
+        return wilds_charge_recover(s,o);
     /* Let movement or a new command interrupt the stand-up from the old exit point. */
     unsigned skip_rise=s->move==W_RELEASE&&frame>=W_RELEASE_RECOVERY_CANCEL&&
         (b->magnitude>=50||(pressed&(ML_X|ML_A|ML_R|ML_Y)));

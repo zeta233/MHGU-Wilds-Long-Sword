@@ -1,2 +1,2 @@
 #pragma once
-#define WORLD_SIMPLE_FX_COUNT 165u
+#define WORLD_SIMPLE_FX_COUNT 191u

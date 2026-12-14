@@ -81,6 +81,10 @@ static void world_tf_tick(void *a,float frame)
         world_sfx_emit(a,dist,0x3d03);
     }
     if(world.move!=W_THRUST||!world.rank)return;
+#if ML_ASCENDANCE_PROTOTYPE && ML_WILDS_MOVES
+    /* Chase shares the thrust action. Its edge is supplied by layer 550. */
+    if(ascendance.radiance==RADIANCE_CHASE&&radiance_pursuit.independent)return;
+#endif
     if(frame>=10&&frame<24&&!(world_sfx_seen&256)){
         world_sfx_seen|=256;
         for(unsigned k=0;k<3;++k)world_blade_anchor[k]=real(a,0x40+4*k);

@@ -1,3 +1,6 @@
+#if ML_PARRY_WATCH
+volatile u32 radiance_parry_watch[1+64*4];
+#endif
 /* World counter shells: source object.col group0 is a radius120 capsule,
  * endpoints(0,0,0)/(0,50,0), spawned at the owner's current position.
  * Detect against GU's already transformed attack shapes before body damage.
@@ -32,6 +35,7 @@ static WAttackClock world_attack_clocks[128];
 static int (*world_original_attack_tick)(void *);
 static float world_body_offset_delay;
 static OffsetRule world_body_offset_rule;
+static unsigned world_body_offset_source;
 
 static OffsetRule world_offset_rule(const void *attack)
 {
@@ -141,7 +145,24 @@ static void world_detector_tick(void *a,float dt)
                 world_detector_spawn(a,i,.2f);
     }
 }
-static void world_counter_accept(void *a,unsigned type)
+#if ML_WORLD_PRESENTATION && ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+static volatile u32 fx44_receipt[16] __attribute__((used));
+static void contact35(void *,const float *,unsigned,unsigned);
+static void accepted44(void *a,unsigned src,unsigned type,const float *point){
+    float p[3]={real(a,0x40),real(a,0x44)+103.f,real(a,0x48)};
+    unsigned seq=fx44_receipt[0]+1;
+    fx44_receipt[1]=src;fx44_receipt[2]=world.source;fx44_receipt[3]=world.slot;
+    fx44_receipt[4]=(unsigned)(real(a,FRAME)*100.f+.5f);fx44_receipt[5]=type;
+    fx44_receipt[6]=point!=0;fx44_receipt[7]=(unsigned)(world_elapsed*1000.f);
+    ++fx44_receipt[8+src-440];
+    if(ml_radiance_embers_ready()){
+        contact35(a,point?point:p,src,seq);
+        ++fx44_receipt[12];
+    }
+    fx44_receipt[0]=seq;
+}
+#endif
+static void world_counter_accept_at111(void *a,unsigned type,const float *contact111)
 {
     if(world_counter_seen)return;
     world_counter_seen=1;
@@ -158,7 +179,7 @@ static void world_counter_accept(void *a,unsigned type)
     /* World shell 11's accepted contact calls group 2004, record 0
      * (request 25510). A swing or an outgoing sword hit cannot trigger it. */
     if(world.move==W_BIG||radiance_entry||(world.move==W_FORESIGHT&&world.foresight_gauge))
-        world_audio_epv(a,25510,(const float *)((uptr)a+0x40));
+        world_audio_epv(a,25510,contact111?contact111:(const float *)((uptr)a+0x40));
     unsigned big_flash=world.move==W_BIG;
 #if ML_ASCENDANCE_PROTOTYPE
     /* Radiance owns its release foreground and uses the actual blade contact
@@ -166,19 +187,78 @@ static void world_counter_accept(void *a,unsigned type)
     if(ascendance_independent_flash())big_flash=0;
 #endif
     if(big_flash||radiance_entry)world_big_counter_flash(a);
+#if ML_WORLD_PRESENTATION && ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+    if(world.move==W_FORESIGHT&&world.foresight_gauge)accepted44(a,441,type,0);
+    else if(big_flash||radiance_entry)accepted44(a,442,type,0);
+#endif
 #endif
     float duration=world.move==W_FORESIGHT?1.0f:2.0f;
 #if ML_ASCENDANCE_PROTOTYPE
-    if(ascendance_independent_flash())duration=.22f;
+    if(ascendance_independent_flash())duration=0.f; /* Scoped separately to monster packets. */
 #endif
     if(!radiance_entry&&world_armor<duration)world_armor=duration;
     log_event("world_counter",(u32)(uptr)a,world.source,(u32)real(a,FRAME),type);
-    ((void (*)(void *,u32,uptr,u32))(main_base+0x282624))(a,9,(uptr)a+0x2550,1);
+    // The native response adds a blue cross. Keep it for other counters and fallback rendering.
+#if ML_RECOMP_RUNTIME == 1 && ML_ASCENDANCE_PROTOTYPE && ML_RADIANCE_IMPACT_FX
+    if(!contact111||!ml_radiance_embers_ready())
+#endif
+        ((void (*)(void *,u32,uptr,u32))(main_base+0x282624))(a,9,(uptr)a+0x2550,1);
 }
 #if ML_ASCENDANCE_PROTOTYPE
-static void world_flash_offset(void *a,void *owner,unsigned type,OffsetRule rule,float delay)
+#if ML_RADIANCE_IMPACT_FX
+#ifndef W_RAD_VIEW_PARRY
+#define W_RAD_VIEW_PARRY 3u
+#endif
+static void world_radiance_view_cue(void *,unsigned);
+static void world_sfx_emit(void *,const float *,unsigned);
+volatile u32 radiance_impact_fx[8]; /* core, sparks, last ID, reserved, cue, cue ready, body fallback, no yaw lock */
+#endif
+static struct {void *actor; unsigned area; float start;} world_offset_protection;
+static unsigned world_offset_protected(void *a)
 {
-    if(world_counter_seen)return;
+    float age=world_elapsed-world_offset_protection.start;
+    return world_offset_protection.actor==a&&world_offset_protection.area==byte(a,AREA)
+        &&age>=0.f&&age<.6f;
+}
+
+/* Reference receiver in hunter-local coordinates (metres converted to GU units).
+ * Follow the posed facing of this release rather than inflating the body hurtbox. */
+static void world_flash_receiver(void *a,float cap[12])
+{
+    unsigned h=u16(a,HEADING);
+    float sn=world_sin(h),cs=world_sin(h+16384u);
+    float x=real(a,0x40),y=real(a,0x44),z=real(a,0x48);
+    cap[0]=x+45.f*sn; cap[1]=y+100.f; cap[2]=z+45.f*cs;
+    cap[4]=x+225.f*sn;cap[5]=y+135.f;cap[6]=z+225.f*cs;
+    cap[8]=95.f;
+}
+static void world_counter_accept(void *a,unsigned type){world_counter_accept_at111(a,type,0);}
+/* FX97B: keep legacy F34 only on unconverted paths.
+ * Only a native body damage packet can use this tail. */
+static volatile unsigned body56_trace[6];
+static unsigned offset_contact56(float frame,unsigned body)
+{
+    if(body&&calibrated97())return frame>=RADIANCE_FLASH_COUNTER_BEGIN&&frame<RADIANCE_FLASH_HIT_END;
+    return ascendance_flash_offset_window(frame)||
+        (body&&frame>=RADIANCE_FLASH_COUNTER_END&&frame<34.f);
+}
+volatile unsigned outcome111[8];
+static unsigned world_flash_offset(void *a,void *owner,unsigned type,OffsetRule rule,float delay,const float *point)
+{
+    if(!point&&ascendance_independent_flash()){
+        body56_trace[3]++;
+        body56_trace[4]=(unsigned)(real(a,FRAME)*1000.f);
+        body56_trace[5]=!!world_counter_seen|((unsigned)rule<<1);
+    }
+    if(world_counter_seen||!owner||rule==OFFSET_BREAK||!ascendance_independent_flash()||
+        !offset_contact56(real(a,FRAME),point==0))return 0;
+    body56_trace[0]++;
+    body56_trace[1]=point==0;
+    body56_trace[2]=(unsigned)(real(a,FRAME)*1000.f);
+    world_offset_protection.actor=a;
+    world_offset_protection.area=byte(a,AREA);
+    world_offset_protection.start=world_elapsed;
+    body_chase99=!point&&flash22_active()==15;
     ascendance.flash_offset_owner=owner;
     ascendance.flash_offset_rule=rule;
     ascendance.flash_offset_due=world_elapsed+delay/60;
@@ -190,18 +270,62 @@ static void world_flash_offset(void *a,void *owner,unsigned type,OffsetRule rule
     ascendance.flash_offset_due=world_elapsed;
 #endif
     ascendance_offset_target(owner);
-    world_counter_accept(a,type);
+    float center111[3]={real(a,0x40),real(a,0x44)+105.f,real(a,0x48)};
+    world_counter_accept_at111(a,type,point?point:center111);
+    ++outcome111[0];outcome111[1]=flash22_active();outcome111[2]=point!=0;
+    outcome111[3]=(unsigned)(real(a,FRAME)*1000.f);outcome111[6]=type;
     if(rule!=OFFSET_NORMAL)log_event("ascendance_offset_rule",(u32)(uptr)owner,rule,(u32)(real(a,FRAME)*1000),type);
     ascendance_flash_offset_credit();
+#if ML_RADIANCE_IMPACT_FX
+    /* Confirmed contact: one central flash with a short spark accent. No forced
+     * orbit, extra slash audio, or foreground line. */
+    float p[3]={point?point[0]:real(a,0x40),point?point[1]:real(a,0x44)+105.f,point?point[2]:real(a,0x48)};
+#if ML_WORLD_PRESENTATION && ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+    accepted44(a,440,type,point);
+#endif
+    world_radiance_view_cue(a,W_RAD_VIEW_PARRY);
+    unsigned native111=1;
+#if ML_RECOMP_RUNTIME == 1
+    native111=!ml_radiance_embers_ready();
+#endif
+    if(native111)world_sfx_emit(a,p,0x3f66);
+#if ML_RECOMP_RUNTIME == 1
+    world_pursuit_lens_hit(a,p,2);
+    world_parry_smoke_start(a,p);
+    if(ml_radiance_embers_ready())world_pursuit_emit(a,p,3);
+    else
+#endif
+        world_sfx_emit(a,p,0x3f90);
+    radiance_impact_fx[2]=native111?0x3f66:0;
+    ++radiance_impact_fx[0];++radiance_impact_fx[1];
+    if(!point)++radiance_impact_fx[6];
+#endif
     log_event("ascendance_flash_offset",(u32)(uptr)a,(u32)(uptr)owner,(u32)(real(a,FRAME)*1000),type);
+    return 1;
 }
 #endif
 static unsigned world_counter_type(unsigned type)
 {
     return !(type>=25&&type<=29)&&type!=58&&type!=67&&type!=68&&type!=70;
 }
+#if ML_PARRY_WATCH
+/* Round14: histogram of every attack type the game offers us, independent of the
+ * counter filter, so the excluded types (25-29/58/67/68/70) can be checked for
+ * actually occurring in the test quest. [0..127] = type counters, [128] = total,
+ * [129] = how many passed world_counter_type. */
+volatile u32 radiance_parry_types[130];
+volatile u32 radiance_parry_gap[4];
+#endif
 static void world_detect_attack(void *manager,void *attack,void *a)
 {
+#if ML_PARRY_WATCH
+    {
+        unsigned t=byte(attack,0x3a);
+        ++radiance_parry_types[128];
+        if(t<128u)++radiance_parry_types[t];
+        if(world_counter_type(t))++radiance_parry_types[129];
+    }
+#endif
     if(a==(void *)(uptr)world.actor&&local_supported(a)&&world.epoch==byte(a,AREA)&&
        (int16_t)u16(a,HP)>0&&!world_counter_seen&&world.move&&world_bound&&
        u16(a,MOTION)==0x500+world.slot&&world_counter_type(byte(attack,0x3a))&&
@@ -212,7 +336,7 @@ static void world_detect_attack(void *manager,void *attack,void *a)
         unsigned red=0,flash=0;
 #if ML_ASCENDANCE_PROTOTYPE
         flash=ascendance_independent_flash();
-        if(flash&&!ascendance_flash_offset_window(real(a,FRAME)))return;
+        if(flash&&(!ascendance_flash_offset_window(real(a,FRAME))||byte(attack,0x10)!=1||!world_attack_monster(attack)))return;
 #endif
 #if ML_WILDS_MOVES
         red=world.move==W_FORESIGHT&&world.source==918;
@@ -239,9 +363,47 @@ static void world_detect_attack(void *manager,void *attack,void *a)
                     const float *point=(red||flash)?(const float *)((uptr)a+0x40):d->point;
                     float capsule[12]={point[0],point[1],point[2],0,
                         point[0],point[1]+50,point[2],0,120,0,0,0};
+#if ML_ASCENDANCE_PROTOTYPE
+                    if(flash)world_flash_receiver(a,capsule);
+#endif
+#if ML_PARRY_WATCH
+                    /* Round15: geometry coverage. For every candidate test, measure the
+                     * vertical gap between the attack shape's centre and the player
+                     * capsule band (feet .. +50) when the two are horizontally close.
+                     * [0]=tests probed, [1]=near misses (horizontal<200, vertical gap>0),
+                     * [2]=largest vertical gap*100, [3]=tests inside the band. */
+                    {
+                        const float *c=(type==1)?shape:shape+4;
+                        float ylo=point[1],yhi=point[1]+50.f;
+                        float vg=c[1]<ylo?ylo-c[1]:(c[1]>yhi?c[1]-yhi:0.f);
+                        float dx=c[0]-point[0],dz=c[2]-point[2];
+                        ++radiance_parry_gap[0];
+                        if(dx*dx+dz*dz<40000.f){
+                            if(vg>0.f){
+                                ++radiance_parry_gap[1];
+                                if((u32)(vg*100.f)>radiance_parry_gap[2])radiance_parry_gap[2]=(u32)(vg*100.f);
+                            }else ++radiance_parry_gap[3];
+                        }
+                    }
+#endif
                     if(((unsigned (*)(const void *,const void *,void *))(main_base+fn))(shape,capsule,contact)){
                         log_event("world_detector_contact",(u32)(uptr)a,word(attack,0xc),
                             byte(attack,0x10)|(byte(attack,0x3a)<<8),type|(i<<8));
+#if ML_PARRY_WATCH
+                        /* Round10 (parry coverage): keep the last 64 contacts with the
+                         * attack type, the owner's action, the hitbox record type and
+                         * the frame, so the harness can read them by symbol even when
+                         * forge event logging is not enabled. */
+                        {
+                            void *ow=world_attack_monster(attack);
+                            unsigned ws=radiance_parry_watch[0]%64u;
+                            ++radiance_parry_watch[0];
+                            radiance_parry_watch[1+ws*4+0]=byte(attack,0x3a);
+                            radiance_parry_watch[1+ws*4+1]=(u32)(uptr)ow;  /* owner pointer; the harness maps it to the monster it knows */
+                            radiance_parry_watch[1+ws*4+2]=type|(i<<8);
+                            radiance_parry_watch[1+ws*4+3]=(u32)(real(a,FRAME)*1000.f);
+                        }
+#endif
 #if ML_ASCENDANCE_PROTOTYPE
                         if(flash){
                             OffsetRule rule=world_offset_rule(attack);
@@ -251,7 +413,7 @@ static void world_detect_attack(void *manager,void *attack,void *a)
                                 return;
                             }
                             world_flash_offset(a,world_attack_monster(attack),
-                                byte(attack,0x3a),rule,rule==OFFSET_STOCK_ONLY?0:world_offset_delay(attack));
+                                byte(attack,0x3a),rule,rule==OFFSET_STOCK_ONLY?0:world_offset_delay(attack),contact);
                         }else
 #endif
                             world_counter_accept(a,byte(attack,0x3a));
@@ -300,6 +462,7 @@ static u32 world_player_query(void *manager,void *attack,void *a)
 #if ML_ASCENDANCE_PROTOTYPE
         unsigned flash=ascendance_independent_flash()||
             (!world.move&&valor_active(a)&&(ascendance_pad_bits(a)&PAD_BOOST));
+        world_body_offset_source=byte(attack,0x10)==1;
         world_body_offset_rule=world_offset_rule(attack);
         world_body_offset_delay=flash&&world_body_offset_rule!=OFFSET_BREAK&&
             world_body_offset_rule!=OFFSET_STOCK_ONLY&&!world_counter_seen?world_offset_delay(attack):0;

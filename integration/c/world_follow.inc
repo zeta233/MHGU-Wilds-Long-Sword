@@ -8,6 +8,9 @@ typedef struct {
     const void *part_table;void *part;
 } WFollow;
 static WFollow world_follow[56];
+static unsigned iai80_contact;
+static float iai80_time;
+static volatile unsigned iai80_trace[4];
 #if ML_WILDS_MOVES
 static struct {unsigned target,mask;WFollow contact[3];} release_marks[4];
 #if ML_ASCENDANCE_PROTOTYPE
@@ -90,7 +93,11 @@ static float world_delayed_author_scale(void *collider)
 }
 #endif
 
-static void world_monster_damage(void *manager,void *attack,void *target,void *point,
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+static volatile unsigned fx38_diag[16] __attribute__((used));
+static void contact35(void *,const float *,unsigned,unsigned);
+#endif
+static void return19_damage_original(void *manager,void *attack,void *target,void *point,
                                  void *v1,void *v2,void *part,void *shape)
 {
 #if ML_ASCENDANCE_PROTOTYPE
@@ -103,8 +110,21 @@ static void world_monster_damage(void *manager,void *attack,void *target,void *p
     if(release_shell){
         if((u32)(uptr)target!=release_shell->target||world_wound_part_table(target)!=release_shell->part_table)return;
         part=release_shell->part;
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+        ++fx38_diag[0];
+        unsigned ord38=release_shell->ordinal;
+        void *status38=(void *)(uptr)word(target,0x1428);
+        unsigned hp38=status38?word(status38,0x370):0;
+        float pos38[3];for(unsigned i=0;i<3;i++)pos38[i]=real(attack,0x20+4*i);
+#endif
         log_event("wilds_release_part",release_shell->ordinal,byte(part,8),release_shell->target,(u32)(uptr)part);
         world_original_monster_damage(manager,attack,target,point,v1,v2,part,shape);
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+        if(hp38&&word(target,0x1428)==(u32)(uptr)status38&&word(status38,0x370)<hp38){
+            ++fx38_diag[1];
+            if(ml_radiance_embers_ready())contact35(target,pos38,4,ord38);
+        }
+#endif
         return;
     }
 #endif
@@ -149,12 +169,101 @@ static void world_monster_damage(void *manager,void *attack,void *target,void *p
     ((WMonsterDamage)(main_base+0x171350))(manager,attack,target,point,v1,v2,part);
     *(unsigned char *)((uptr)attack+0x3a)=(unsigned char)type;
 }
+#if ML_RECOMP_RUNTIME == 1
+volatile u32 return19_damage[1+128*12];
+#endif
+static void world_monster_damage(void *manager,void *attack,void *target,void *point,
+                                 void *v1,void *v2,void *part,void *shape)
+{
+#if ML_RECOMP_RUNTIME == 1
+    void *status=target?(void *)(uptr)word(target,0x1428):0;
+    unsigned before=status?word(status,0x370):0;
+    unsigned owner=attack?word(attack,0xc):0;
+    unsigned attack_id=attack?u16(attack,0x34):0;
+    unsigned own=owner&&owner==world.actor;
+    unsigned owned=world_attack_owned&&attack&&(uptr)attack==(uptr)world_attack_actor+0x3020&&attack_id==world_attack_id;
+    unsigned actor=world.actor,slot=world.slot,seq=sample_sequence;
+#endif
+    return19_damage_original(manager,attack,target,point,v1,v2,part,shape);
+#if ML_RECOMP_RUNTIME == 1
+    if(status&&word(target,0x1428)==(u32)(uptr)status){
+        unsigned after=word(status,0x370),n=return19_damage[0];
+        volatile u32 *event=return19_damage+1+12*(n%128);
+        event[0]=n+1;event[1]=seq;event[2]=(u32)(uptr)target;event[3]=(u32)(uptr)status;
+        event[4]=before;event[5]=after;event[6]=owner;event[7]=actor;event[8]=own;
+        event[9]=owned;event[10]=slot;event[11]=attack_id;
+        return19_damage[0]=n+1;
+    }
+#endif
+}
 static void (*world_original_shell_position)(void *);
 static void *world_monster(unsigned uid);
 static const float *world_bone(void *a,int bone);
 #if ML_WILDS_MOVES && ML_WORLD_PRESENTATION
 /* 1 forces the round bank for this contact; 2 excludes a delayed shell. */
 static unsigned world_contact_audio_scope;
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+static unsigned flash24_visual_id;
+volatile u32 flash24_selector[12];
+/* The held release can use either locomotion profile. A direct
+ * charge release shares 12 but has no release500 id. */
+static unsigned held_flash50(void){
+    unsigned profile=flash22_active();
+    return release500_id&&release500_id==radiance_flash_id&&(profile==12||profile==15);
+}
+/* FX51: both effects carry trail and fire emitters. Only 500
+ * carries Filter. Leave release500_id clear for both lens gates on 515. */
+static unsigned direct515(void){
+    return radiance_flash_id&&flash22_active()==12&&!release500_id&&
+           ascendance_independent_flash()&&world.slot==RADIANCE_FLASH_SLOT;
+}
+static unsigned slash51(void){return held_flash50()||direct515();}
+static unsigned flash24_owned(void){
+    return flash24_visual_id&&flash24_visual_id==radiance_flash_id&&slash51()&&
+        ascendance_independent_flash()&&world_attack_actor==world.actor;
+}
+volatile u32 pursuit_light_suppression[2]; /* first cut sound path, duplicate impact skipped */
+#endif
+/* Render only after actual local contact. Finite, bounded concurrent slots. */
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+typedef struct { unsigned owner,area,serial,src,id,target,held115;float born,x[3],axis[3]; } Spark35;
+volatile u32 finish105[12],gate106[8];
+static unsigned finish106_owned(void){
+    return musou.demo_route&&musou.opening_path&&
+        (musou.phase==MUSOU_DASH||musou.phase==MUSOU_CUT)&&ml_radiance_embers_ready();
+}
+static Spark35 impacts35[8];
+static unsigned seq35;
+static int route35(unsigned s){
+    return s==904||s==905||s==913||s==914||s==918||(s>=927&&s<=930)||
+        (s>=901&&s<=903)||s==906||s==907||(s>=910&&s<=912)||s==917||(s>=920&&s<=925);
+}
+static void contact35(void *target,const float *p,unsigned src,unsigned id){
+    if(!world.actor||!target||!p)return;
+    void *a=(void *)(uptr)world.actor;
+    for(unsigned j=0;j<8;++j){
+        Spark35 *s=impacts35+j;
+        if(s->owner==world.actor&&s->target==(unsigned)(uptr)target&&s->id==id&&s->src==src&&
+           world_elapsed>=s->born&&world_elapsed-s->born<.067f)return;
+    }
+    if(src==4)++fx38_diag[2];
+    if(src==904)++fx38_diag[3];
+    if(src==1000)++fx38_diag[4];
+    Spark35 *s=&impacts35[seq35%8];
+    s->owner=world.actor;s->area=byte(a,AREA);s->serial=++seq35;s->born=world_elapsed;
+    if(src>=450&&src<=452)++finish105[src-450];
+    s->src=src;s->id=id;s->target=(unsigned)(uptr)target;
+    // Snapshot the sheath exit before pursuit changes the active profile.
+    s->held115=src==440&&held_flash50();
+    void *w=(void *)(uptr)word(a,0x23a0);
+    const float *m=w&&word(w,0x30)==world.actor?(const float *)((uptr)w+0xb0):0;
+    for(unsigned k=0;k<3;++k){
+        s->x[k]=p[k];s->axis[k]=p[k]+(m?m[8+k]*40.f:(k?0.f:40.f));
+    }
+}
+#endif
+
+
 static void (*world_original_impact_sound)(void *,void *,void *,const float *);
 static void world_impact_sound(void *manager,void *target,void *attack,const float *point)
 {
@@ -167,13 +276,34 @@ static void world_impact_sound(void *manager,void *target,void *attack,const flo
     unsigned shell=follow==4;
     /* Use the contact reported by GU, including delayed release hits which
      * may land after the hunter has already started another move. */
-    if(point&&world.actor&&(shell||(blade&&wilds_clip(world.source))))
+    unsigned small_pursuit=0, fan_pursuit=0;
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+    small_pursuit=blade&&ascendance.radiance==RADIANCE_FOLLOW&&radiance_pursuit.independent&&
+        world.move==W_SMALL&&world.slot==PURSUIT_FIRST_SLOT&&ml_radiance_embers_ready();
+    fan_pursuit=blade&&ascendance.radiance==RADIANCE_FOLLOW&&radiance_pursuit.independent&&
+        !ascendance.double_cut&&world.move==W_SMALL&&world.slot==PURSUIT_SECOND_SLOT&&ml_radiance_embers_ready();
+    if(small_pursuit&&point){
+        ++pursuit_light_suppression[0];
+        if(wilds_clip(world.source))++pursuit_light_suppression[1];
+    }
+#endif
+    unsigned custom35=0;
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+    if(point&&world.actor&&target&&ml_radiance_embers_ready()&&
+       (shell||(blade&&route35(world.source)&&!small_pursuit&&!fan_pursuit))){
+        custom35=1;
+        contact35(target,point,shell?4:world.source,shell?delayed->ordinal:world_attack_id);
+    }
+#endif
+    /* The first pursuit hit already has dedicated contact embers. Do not
+     * give it the large generic helmbreaker flash also used by other hits. */
+    if(!custom35&&point&&world.actor&&(shell||(blade&&!small_pursuit&&!fan_pursuit&&wilds_clip(world.source))))
         world_sfx_emit((void *)(uptr)world.actor,point,0x3fc0);
-    if(point&&blade&&world.source==904){
+    if(!custom35&&point&&blade&&world.source==904){
         unsigned uid=world_hit==160?0x3fd5:world_hit==159?0x3fd4:0x3fd3;
         world_sfx_emit((void *)(uptr)world.actor,point,uid);
     }
-    if(point&&blade&&world.move==W_CHIJIN&&crimson_final_strike)
+    if(!custom35&&point&&blade&&world.move==W_CHIJIN&&crimson_final_strike)
         world_sfx_emit((void *)(uptr)world.actor,point,0x3f60);
     enum WAudioImpact impact=shell?W_SOUND_RELEASE_FOLLOW:follow==1?W_SOUND_HELM_FOLLOW:
         follow?W_SOUND_IAI_FOLLOW:blade&&world.move==W_CHIJIN&&crimson_final_strike?
@@ -188,7 +318,7 @@ static void world_impact_sound(void *manager,void *target,void *attack,const flo
         if(ascendance_independent_flash()||world.source==W_CRIMSON_SPIN||
            (radiance_pursuit.independent&&world.slot==PURSUIT_SECOND_SLOT)||
            musou.phase==MUSOU_DASH||musou.phase==MUSOU_CUT)
-            impact=W_SOUND_LINGYUE_FINISH;
+            impact=fan_pursuit&&pulse62?W_SOUND_LINGYUE_RAPID:W_SOUND_LINGYUE_FINISH;
         else if(musou.phase==MUSOU_FLURRY)impact=W_SOUND_LINGYUE_RAPID;
         else if(ascendance.double_cut||dividing_slot(world.slot)||
                 (radiance_pursuit.independent&&world.slot==PURSUIT_FIRST_SLOT))
@@ -209,7 +339,28 @@ static void world_impact_sound(void *manager,void *target,void *attack,const flo
     world_contact_audio_scope=round?1:2;
     if(round){collider[0x55]=0;collider[0x52]=0x2e;}
     if(sound==0xfe)collider[0x55]=0;
-    if(!effect)collider[0x52]=0x2e;
+    unsigned replaced=0;
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+    if(blade&&finish106_owned()&&(!effect||effect==0x2e)){
+        ++gate106[4+(musou.phase==MUSOU_CUT)];
+        gate106[6]=effect;
+        collider[0x52]=0;custom35=1;
+    }
+    replaced=blade&&flash24_owned()&&world_attack_id==flash24_selector[2];
+#endif
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+    if(follow==1&&world.move==W_RELEASE&&ml_radiance_embers_ready()){++fx38_diag[9];collider[0x52]=0;}
+    else
+#endif
+    if(custom35)collider[0x52]=0;
+    else if(!effect&&!small_pursuit&&!fan_pursuit&&!replaced)collider[0x52]=0x2e;
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+    if(replaced){
+        ++flash24_selector[6];flash24_selector[7]=u16(attack,0x52);
+        flash24_selector[8]=collider[0x55];flash24_selector[9]=world.source;
+        flash24_selector[10]=u16(attack,0x34);
+    }
+#endif
     world_original_impact_sound(manager,target,attack,point);
     log_event("wilds_gu_contact_audio",world.actor,u16(attack,0x34),collider[0x55],collider[0x52]);
     collider[0x52]=(unsigned char)effect;
@@ -409,6 +560,11 @@ static void world_release_extra_tick(void *a)
         const float *m=world_bone(target,mark->bone);
         if(applied>0&&m){
             float p[3];for(unsigned k=0;k<3;++k)p[k]=m[k]*mark->point[0]+m[k+4]*mark->point[1]+m[k+8]*mark->point[2]+m[k+12];
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+            if(ml_radiance_embers_ready()){
+                ++fx38_diag[10];contact35(target,p,4,12);
+            }else
+#endif
             world_helm_impact(a,p);
         }
 #endif
@@ -634,6 +790,14 @@ static u32 world_monster_query(void *manager,void *attack,void *target)
             void *shell=(void *)(uptr)p->shell;
             if(p->request!=word(shell,0x136c)||!world.actor)continue;
             if(p->helm_impact==1){
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+                ++fx38_diag[5];
+                if(world.move==W_RELEASE&&ml_radiance_embers_ready()){
+                    ++fx38_diag[6];
+                    world_helm_line_hit=1;
+                    contact35(target,(const float *)((uptr)attack+0x20),1000,p->ordinal);
+                }else
+#endif
                 if(!world_helm_line_hit){
                     world_helm_line_hit=1;
                     /* The red stroke starts at the first real damage contact. */
@@ -641,6 +805,11 @@ static u32 world_monster_query(void *manager,void *attack,void *target)
                 }
             }else if(p->helm_impact==3){
                 const float *contact=(const float *)((uptr)attack+0x20);
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+                if(ml_radiance_embers_ready()){
+                    contact35(target,contact,4,p->ordinal);
+                }else
+#endif
                 if(p->ordinal==11){
                     world_sfx_emit((void *)(uptr)world.actor,contact,0x3fd5);
                     world_sfx_emit((void *)(uptr)world.actor,contact,0x3f60);
@@ -672,6 +841,17 @@ static u32 world_monster_query(void *manager,void *attack,void *target)
             unsigned before=word(a,0x2790);
             world_add_valor_meter(a,W_VALOR_HELM_GAIN);
             log_event("valor_helm_reward",(u32)(uptr)a,before,word(a,0x2790),W_VALOR_HELM_GAIN);
+        }
+#endif
+#if ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE
+        if(!iai80_contact&&world.move==W_BIG&&world.source>=308&&world.source<=311&&
+           world.slot!=RADIANCE_FLASH_SLOT&&!musou.phase&&!ascendance.radiance&&
+           u16(a,MOTION)==0x500+world.slot&&local_blade){
+            iai80_contact=1;
+            iai80_time=world_elapsed;
+            ++iai80_trace[0];
+            iai80_trace[1]=world.slot;
+            iai80_trace[2]=0;
         }
 #endif
         world_follow_capture(a);
@@ -732,6 +912,15 @@ static unsigned world_burst(void *a,WFollow *job,const float *point)
     /* Native3798cc skips hit visuals for effect ID0. Both source Helm and
      * delayed Iai SHLPs bind EPV2006/0; Sakura45 would duplicate that flash. */
 #if ML_WORLD_PRESENTATION
+#if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+    if(job->kind==1&&world.move==W_RELEASE&&ml_radiance_embers_ready()){
+        ++fx38_diag[7];
+        if(u16(collider,0x52))++fx38_diag[8];
+        *(uint16_t *)((uptr)collider+0x52)=0;
+    }else
+    if(job->kind==4&&ml_radiance_embers_ready())*(uint16_t *)((uptr)collider+0x52)=0;
+    else
+#endif
     if(job->kind==4)*(uint16_t *)((uptr)collider+0x52)=0x2e; /* GU sword slash contact. */
     else if(job->kind!=1)*(uint16_t *)((uptr)collider+0x52)=0;
 #endif

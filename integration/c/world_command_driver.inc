@@ -270,7 +270,11 @@ static WDecision wilds_iai_follow(WState *s,const WObservation *o)
     if(s->iai_follow_keys==thrust)return enter(s,&next,W_THRUST,thrust);
     if(s->iai_follow_keys==sheathe){
         WDecision d=enter(s,&next,W_SHEATHE,sheathe);
-        d.counter_resheathe=d.kind==W_ENTER&&!o->valor_style;
+        /* A successful counter's draw attack always re-sheathes into the boosted
+         * stance, valour included: the reference links 居合反撃成功 -> R+B ->
+         * 強化納刀 on every style, and valour used to fall through to the plain
+         * special sheathe once the boost timer had run out. */
+        d.counter_resheathe=d.kind==W_ENTER;
         return d;
     }
     if(o->adept_style&&s->iai_follow_keys==ML_R&&s->iai_follow_wait<=0)

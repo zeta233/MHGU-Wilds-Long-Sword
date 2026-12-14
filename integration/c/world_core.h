@@ -33,7 +33,8 @@ static inline unsigned w_focus_finisher_end(unsigned source)
 enum { W_CRIMSON_DIRECTIONAL=1,W_CRIMSON_LATERAL };
 enum { W_KEEP,W_ENTER,W_NATIVE,W_IDLE,W_ROLL,W_ABORT,W_NATIVE_R,W_MOTION,W_VALOR_SHEATHE };
 enum { W_RED_ROUND=1,W_RED_IAI=2 };
-enum { W_VALOR_COUNTER_GAIN=200,W_VALOR_WOUND_GAIN=250,W_VALOR_HELM_GAIN=300,W_DRAWN_RELEASE_END=106 };
+enum { W_VALOR_COUNTER_GAIN=200,W_VALOR_WOUND_GAIN=250,W_VALOR_HELM_GAIN=300,
+       W_DRAWN_RELEASE_END=106,W_DRAWN_RELEASE_CANCEL=96 };
 enum { W_ADEPT_FOLLOW_ACTION=66,W_ADEPT_COUNTER_ACTION=85,W_ADEPT_RECKONING_ACTION=67,
        W_ADEPT_RECKONING_COST=25,W_ADEPT_RELEASE_CANCEL=W_DRAWN_RELEASE_END-6 };
 static inline unsigned w_adept_native_cancel(unsigned state,unsigned action,unsigned motion)
@@ -46,7 +47,7 @@ static inline unsigned w_adept_native_cancel(unsigned state,unsigned action,unsi
 }
 enum { W_RELEASE_SEAT_START=118,W_RELEASE_SEAT_ALIGN=132,W_RELEASE_SHEATHE_FRAME=140,W_RELEASE_RECOVERY_CANCEL=205 };
 /* The roundslash archive removes 48 frames from the original GU timeline. */
-enum { W_ROUND_TAIL_FRAME=62,W_ROUND_CUT_FRAMES=48,W_ROUND_SHEATHE_FRAME=80,W_ROUND_FRAMES=111 };
+enum { W_ROUND_TAIL_FRAME=62,W_ROUND_CUT_FRAMES=48,W_ROUND_SHEATHE_FRAME=80,W_ROUND_FRAMES=111, W_DEMO_ROUND_TAIL=127,W_DEMO_ROUND_ALIGN=139,W_DEMO_ROUND_SEAT=145 };
 typedef struct {
     unsigned actor,epoch,sample,held,waiting,ready;
     float remaining[3];
@@ -71,6 +72,7 @@ typedef struct {
     unsigned valor_slide,valor_slide_heading,valor_slide_input;
     unsigned dividing_step_requested,dividing_step_heading;
     float start,blend,speed;
+    unsigned manual196;
 } WDecision;
 typedef struct {
     unsigned actor,epoch,move,source,slot,heading,rank,previous_held,sample;

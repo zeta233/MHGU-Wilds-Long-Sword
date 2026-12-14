@@ -1,4 +1,4 @@
-use std::{env,path::PathBuf,process::Command};
+﻿use std::{env,path::PathBuf,process::Command};
 fn main(){
     println!("cargo:rerun-if-env-changed=ML_PACKAGE_VERSION");
     let dir=env::var("CARGO_MANIFEST_DIR").unwrap();
@@ -87,6 +87,59 @@ fn main(){
     println!("cargo:rerun-if-env-changed=ML_ART_FIXTURE");
     let trace_events=env::var("ML_TRACE_EVENTS").as_deref()==Ok("1");
     println!("cargo:rerun-if-env-changed=ML_TRACE_EVENTS");
+    /* Diagnostic-only build: probes whether the hunter pose buffer is writable.
+     * Never enabled for a shipping package. */
+    let pose_probe=env::var("ML_RADIANCE_POSE_PROBE").as_deref()==Ok("1");
+    /* Round41: read-only watch of which objects pass the joint-record rebuild. */
+    let rebuild_watch=env::var("ML_RADIANCE_REBUILD_WATCH").as_deref()==Ok("1");
+    assert!(!rebuild_watch||(combat&&wilds&&ascendance),"Rebuild watch requires the Ascendance build");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_REBUILD_WATCH");
+    assert!(!pose_probe||(combat&&wilds&&ascendance),"Pose probe requires the Ascendance build");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_POSE_PROBE");
+    /* Round45: write at accessor time to test whether the joint records are what
+     * the render samples. ML_RADIANCE_POSE_WRITE_OFFSET=0 is the control build. */
+    let pose_write=env::var("ML_RADIANCE_POSE_WRITE").as_deref()==Ok("1");
+    let pose_write_offset=env::var("ML_RADIANCE_POSE_WRITE_OFFSET").unwrap_or_else(|_|"0".to_owned());
+    /* A bare "0"/"150" would become the invalid literal 0f, so force a decimal point. */
+    let pose_write_offset=if pose_write_offset.contains('.') {pose_write_offset} else {format!("{pose_write_offset}.0")};
+    let pose_write_joint=env::var("ML_RADIANCE_POSE_WRITE_JOINT").unwrap_or_else(|_|"12".to_owned());
+    let pose_write_map=env::var("ML_RADIANCE_POSE_WRITE_MAP").as_deref()==Ok("1");
+    let pose_write_slots=env::var("ML_RADIANCE_POSE_WRITE_SLOTS").as_deref()==Ok("1");
+    let pose_write_dump=env::var("ML_RADIANCE_POSE_WRITE_DUMP").as_deref()==Ok("1");
+    let upper_capture=env::var("ML_RADIANCE_UPPER_CAPTURE").as_deref()==Ok("1");
+    let upper_drive=env::var("ML_RADIANCE_UPPER_DRIVE").as_deref()==Ok("1");
+    let upper_always=env::var("ML_RADIANCE_UPPER_ALWAYS").as_deref()==Ok("1");
+    let parry_watch=env::var("ML_PARRY_WATCH").as_deref()==Ok("1");
+    let impact_fx=env::var("ML_RADIANCE_IMPACT_FX").as_deref()==Ok("1");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_IMPACT_FX");
+    println!("cargo:rerun-if-env-changed=ML_PARRY_WATCH");
+    let upper_alternate=env::var("ML_RADIANCE_UPPER_ALTERNATE").as_deref()==Ok("1");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_UPPER_ALTERNATE");
+    let upper_verify=env::var("ML_RADIANCE_UPPER_VERIFY").as_deref()==Ok("1");
+    let upper_offset=env::var("ML_RADIANCE_UPPER_OFFSET").unwrap_or_else(|_|"0".to_owned());
+    let upper_joint_max=env::var("ML_RADIANCE_UPPER_JOINT_MAX").unwrap_or_else(|_|"12".to_owned());
+    let upper_selftest=env::var("ML_RADIANCE_UPPER_SELFTEST").as_deref()==Ok("1");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_UPPER_SELFTEST");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_UPPER_JOINT_MAX");
+    /* A bare "100" would become the invalid literal 100f, so force a decimal point. */
+    let upper_offset=if upper_offset.contains('.') {upper_offset} else {format!("{upper_offset}.0")};
+
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_UPPER_OFFSET");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_UPPER_VERIFY");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_UPPER_ALWAYS");
+    let upper_freeze_row=env::var("ML_RADIANCE_UPPER_FREEZE_ROW").unwrap_or_else(|_|"-1".to_owned());
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_UPPER_DRIVE");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_UPPER_FREEZE_ROW");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_UPPER_CAPTURE");
+    let pose_write_slot_limit=env::var("ML_RADIANCE_POSE_WRITE_SLOT_LIMIT").unwrap_or_else(|_|"0".to_owned());
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_POSE_WRITE_SLOT_LIMIT");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_POSE_WRITE_DUMP");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_POSE_WRITE_SLOTS");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_POSE_WRITE_MAP");
+    assert!(!pose_write||(combat&&wilds&&ascendance),"Pose write probe requires the Ascendance build");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_POSE_WRITE");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_POSE_WRITE_OFFSET");
+    println!("cargo:rerun-if-env-changed=ML_RADIANCE_POSE_WRITE_JOINT");
     for name in ["moveset","world_core","gu_adapter"]{
         let obj=out.join(format!("{name}.o"));
         let status=Command::new(&gcc).arg(if preview {"-DML_ANIMATION_PREVIEW=1"} else {"-DML_ANIMATION_PREVIEW=0"})
@@ -110,6 +163,26 @@ fn main(){
             .arg(if offset_test {"-DML_OFFSET_ALWAYS_STAGGER=1"} else {"-DML_OFFSET_ALWAYS_STAGGER=0"})
             .arg(if art_fixture {"-DML_ART_FIXTURE=1"} else {"-DML_ART_FIXTURE=0"})
             .arg(if trace_events {"-DML_TRACE_EVENTS=1"} else {"-DML_TRACE_EVENTS=0"})
+            .arg(if pose_probe {"-DML_RADIANCE_POSE_PROBE=1"} else {"-DML_RADIANCE_POSE_PROBE=0"})
+            .arg(if rebuild_watch {"-DML_RADIANCE_REBUILD_WATCH=1"} else {"-DML_RADIANCE_REBUILD_WATCH=0"})
+            .arg(if pose_write {"-DML_RADIANCE_POSE_WRITE=1"} else {"-DML_RADIANCE_POSE_WRITE=0"})
+            .arg(format!("-DML_RADIANCE_POSE_WRITE_OFFSET={pose_write_offset}f"))
+            .arg(format!("-DML_RADIANCE_POSE_WRITE_JOINT={pose_write_joint}u"))
+            .arg(if pose_write_map {"-DML_RADIANCE_POSE_WRITE_MAP=1"} else {"-DML_RADIANCE_POSE_WRITE_MAP=0"})
+            .arg(if pose_write_slots {"-DML_RADIANCE_POSE_WRITE_SLOTS=1"} else {"-DML_RADIANCE_POSE_WRITE_SLOTS=0"})
+            .arg(if pose_write_dump {"-DML_RADIANCE_POSE_WRITE_DUMP=1"} else {"-DML_RADIANCE_POSE_WRITE_DUMP=0"})
+            .arg(if upper_capture {"-DML_RADIANCE_UPPER_CAPTURE=1"} else {"-DML_RADIANCE_UPPER_CAPTURE=0"})
+            .arg(if upper_drive {"-DML_RADIANCE_UPPER_DRIVE=1"} else {"-DML_RADIANCE_UPPER_DRIVE=0"})
+            .arg(format!("-DUD_FREEZE_ROW={upper_freeze_row}"))
+            .arg(if upper_always {"-DML_RADIANCE_UPPER_ALWAYS=1"} else {"-DML_RADIANCE_UPPER_ALWAYS=0"})
+            .arg(if parry_watch {"-DML_PARRY_WATCH=1"} else {"-DML_PARRY_WATCH=0"})
+            .arg(if impact_fx {"-DML_RADIANCE_IMPACT_FX=1"} else {"-DML_RADIANCE_IMPACT_FX=0"})
+            .arg(if upper_alternate {"-DML_RADIANCE_UPPER_ALTERNATE=1"} else {"-DML_RADIANCE_UPPER_ALTERNATE=0"})
+            .arg(if upper_verify {"-DML_RADIANCE_UPPER_VERIFY=1"} else {"-DML_RADIANCE_UPPER_VERIFY=0"})
+            .arg(format!("-DML_RADIANCE_UPPER_OFFSET={upper_offset}f"))
+            .arg(format!("-DML_RADIANCE_UPPER_JOINT_MAX={upper_joint_max}u"))
+            .arg(if upper_selftest {"-DML_RADIANCE_UPPER_SELFTEST=1"} else {"-DML_RADIANCE_UPPER_SELFTEST=0"})
+            .arg(format!("-DML_RADIANCE_POSE_WRITE_SLOT_LIMIT={pose_write_slot_limit}u"))
             .arg(format!("-I{dir}/motion-headers"))
             .args(["-mcpu=cortex-a8","-marm","-mfloat-abi=softfp","-mfpu=vfpv3-d16","-O2","-fPIC","-ffreestanding","-fno-builtin","-fno-common","-Wall","-Wextra","-I"])
             .arg(format!("{dir}/c")).arg("-c").arg(format!("{dir}/c/{name}.c")).arg("-o").arg(&obj).status().unwrap();
@@ -121,3 +194,15 @@ fn main(){
     println!("cargo:rerun-if-changed=c");
     if attachments || combat {println!("cargo:rerun-if-changed={dir}/motion-headers/attachment_data.h");}
 }
+
+
+
+
+
+
+
+
+
+
+
+

@@ -96,6 +96,9 @@ static WILDS_CHARGE: AtomicU32 = AtomicU32::new(0);
 static WILDS_FOCUS: AtomicU32 = AtomicU32::new(0);
 #[cfg(ml_ascendance_prototype)]
 static ASCENDANCE_GAUGE: AtomicU32 = AtomicU32::new(0);
+static ASCENDANCE_ART: AtomicU32 = AtomicU32::new(0);
+#[unsafe(no_mangle)]
+extern "C" fn ml_ascendance_art(value: u32) { ASCENDANCE_ART.store(value, Ordering::Relaxed); }
 
 #[cfg(ml_ascendance_prototype)]
 #[unsafe(no_mangle)]
@@ -190,10 +193,15 @@ fn draw_gauge_glow() {
     let top = (size.y - 360.0 * scale) * 0.5;
     let width = 48.0 * (value >> 8) as f32 / 100.0;
     let dl = DrawList::foreground();
+    #[cfg(all(ml_ascendance_prototype, ml_world_presentation, ml_recomp_runtime))]
+    let under_flash = radiance::finisher_flash_active();
+    #[cfg(not(all(ml_ascendance_prototype, ml_world_presentation, ml_recomp_runtime)))]
+    let under_flash = false;
+    if under_flash { wound_fx::draw(&dl, size, scale, &wounds); }
     #[cfg(all(ml_ascendance_prototype, ml_world_presentation))]
     radiance::draw(&dl, size, scale);
     if value == 0 && charge == 0 && focus == 0 && lock_hint == 0 && boost == 0 && wounds.iter().all(|&wound| wound == 0) { return; }
-    wound_fx::draw(&dl, size, scale, &wounds);
+    if !under_flash { wound_fx::draw(&dl, size, scale, &wounds); }
     if lock_hint != 0 {
         #[cfg(all(ml_wilds_moves, ml_recomp_runtime))]
         let right_offset = if size.x > size.y * (16.0 / 9.0) {

@@ -9,6 +9,10 @@ static uint64_t wilds_audio_seen[2];
 static unsigned wilds_follow_audio_seen;
 #if ML_ASCENDANCE_PROTOTYPE
 static unsigned lingyue_handling_seen;
+#if ML_RECOMP_RUNTIME == 1
+/* Last 16 dispatched requests, indexed by serial. */
+volatile unsigned audio84[81];
+#endif
 #endif
 #else
 #define WILDS_AUDIO_RESOURCE_COUNT WORLD_AUDIO_RESOURCE_COUNT
@@ -95,7 +99,7 @@ static void *gu_round_sound_bank(void *emitter,unsigned group)
         if(id>=255)return original;
     }
     unsigned i=gu_round_request_index[id];
-    return i?gu_round_resources[i]:original;
+    return i?gu_round_resources[i+1u]:original;
 }
 #endif
 static unsigned world_audio_install(void)
@@ -170,9 +174,23 @@ static void world_audio_play(void *a,unsigned request,const float *point)
         ((void (*)(void *,u32,void *,u32,void *,void *))(main_base+0x4ee900))
             (sm,group,world_audio_request,request,a,a);
     switch_guard_stage(8,request);
+#if ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
+    if(world.slot==93||world.slot==100||world.slot==109||world.slot==94||world.slot==96||radiance_pursuit_handoff_slot(world.slot)||double_draw_slot(world.slot)||world.slot==DOUBLE_DRAW_RETURN||musou.demo_route){
+        unsigned at=1+(audio84[0]%16)*5;
+        audio84[at]=world.slot;audio84[at+1]=(unsigned)(real(a,FRAME)*100.f+.5f);
+        audio84[at+2]=request;audio84[at+3]=point!=0;audio84[at+4]=sample_sequence;
+        ++audio84[0];
+    }
+#endif
     log_event("world_audio_play",(u32)(uptr)a,request,(u32)(uptr)world_audio_request,(u32)(world_audio_clock*1000000));
 }
 #if ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE
+static void chase86_cue(void *a,unsigned request)
+{
+    if(world_audio_ready&&world_bound&&world_audio_actor==(u32)(uptr)a&&
+       byte(a,AREA)==world_audio_epoch&&(int16_t)u16(a,HP)>0&&(u16(a,MOTION)==0x500+PURSUIT_RUN_SLOT||u16(a,MOTION)==0x500+96||radiance_pursuit_handoff_slot(u16(a,MOTION)-0x500u)))
+        world_audio_play(a,request,0);
+}
 static void lingyue_attack_sound(void *a,unsigned request)
 {
     if(!world_audio_ready)return;
@@ -287,6 +305,11 @@ static void world_audio_weapon(void *a,unsigned source_request)
         /* Keep footsteps on GU's ground and material timeline. */
         request=WILDS_AUDIO_REQUEST_COUNT;break;
     }
+#if ML_ASCENDANCE_PROTOTYPE
+    /* The later handling event belongs to the ignition FX. */
+    if(request==WILDS_SOUND_HANDLING&&world.move==W_SHEATHE&&
+       ascendance.radiance==RADIANCE_HOLD&&(world.slot==RADIANCE_HOLD_SLOT||world.slot==RADIANCE_WALK_SLOT)&&real(a,FRAME)<25.f)return;
+#endif
     if(request<WILDS_AUDIO_REQUEST_COUNT){
         world_audio_play(a,request,0);
         log_event("wilds_audio_cue",(u32)(uptr)a,world.source,request,(u32)real(a,FRAME));
@@ -338,7 +361,11 @@ static void world_audio_epv(void *a,unsigned request,const float *origin)
     case 25605: case 25606: native=WILDS_SOUND_COUNTER;break;
     default: return;
     }
-    world_audio_play(a,native,request==25510?0:origin);
+    unsigned local111=request==25510;
+#if ML_ASCENDANCE_PROTOTYPE
+    if(local111&&ascendance_independent_flash())local111=0;
+#endif
+    world_audio_play(a,native,local111?0:origin);
     log_event("wilds_audio_cue",(u32)(uptr)a,world.source,native,(u32)real(a,FRAME));
 #else
     for(unsigned n=0;n<sizeof(world_audio_stems)/sizeof(*world_audio_stems);++n){
@@ -391,7 +418,7 @@ static void world_audio_load(void *a)
         if(!(flags&1))return;
         unsigned n=word(world_audio_archive,0x68);void **objects=*(void ***)((uptr)world_audio_archive+0x64);
 #if ML_WILDS_MOVES && ML_WORLD_PRESENTATION
-        if(n!=GU_ROUND_RESOURCE_COUNT||!objects)return;
+        if(n!=GU_ROUND_RESOURCE_COUNT+1u||!objects)return;
 #else
         if(n!=WILDS_AUDIO_RESOURCE_COUNT||!objects)return;
 #endif
@@ -448,26 +475,60 @@ static void world_audio_tick(void *a)
 #if ML_WILDS_MOVES
     if(world.source==917||world.source==109)return;
 #if ML_ASCENDANCE_PROTOTYPE
+    /* Motion 10 F10 vs 13 F11. The slot can change before either cue. */
+    if(ascendance.radiance==RADIANCE_HOLD&&world.move==W_SHEATHE&&
+       (world.slot==RADIANCE_HOLD_SLOT||world.slot==RADIANCE_WALK_SLOT)&&real(a,FRAME)<25.f)
+        lingyue_handling_sound(a,8,entry92[2]==10?9.9f:13.f,entry92[2]==10?62u:88u);
     /* Private clips do not share the generic Iai sound track. The strike
      * callbacks own swings, and handling follows the actual seated pose. */
     if(ascendance_independent_flash()){
-        lingyue_handling_sound(a,1,4,WILDS_SOUND_DRAW);
+        /* wpEX03_00 12, F7: 0x036e2739 -> 1720684994. Only the
+         * walking sheath exit plays 12 from zero here. The charge
+         * lead joins after this key. Keep the other draw cues intact.
+         * Audio is evaluated before the current animation update. */
+        if(flash22_active()==12&&!lead52()){
+            if(real(a,FRAME)<8.f)
+                lingyue_handling_sound(a,1,3.f,WILDS_SOUND_IAI_RECOVERY);
+        }else lingyue_handling_sound(a,1,4,WILDS_SOUND_DRAW);
         return;
     }
     if(ascendance.double_cut){
+        /* 520/45 F40: 6be7466a -> 286588833. Interpolate F36..42
+         * over GU frames 46..53, before the second attack opens. */
+        if(double_draw_slot(world.slot)&&double_draw_offset(world.slot)&&hunter_style(a)!=5)
+        {
+            // 520/45 F11, same weapon event as 520/13 F11. GU F34 = source F27.
+            lingyue_handling_sound(a,32,11.f*34.f/27.f,88);
+            lingyue_handling_sound(a,16,50.666667f,54);
+        }
         if(world.slot==DOUBLE_DRAW_RETURN){
             lingyue_handling_sound(a,1,16,WILDS_SOUND_HANDLING);
-            lingyue_handling_sound(a,2,22,WILDS_SOUND_SHEATH);
+            // 44 F63 and 45 F74 both use 155786539. Evaluate before
+            // the final pose is consumed by the transition to the hold.
+            if(hunter_style(a)!=5){
+                float lead=real(a,0x1c)*real(a,0x50c);
+                lingyue_handling_sound(a,2,22.f-(lead>0.f&&lead<5.f?lead:0.f),151);
+            }else lingyue_handling_sound(a,2,22,WILDS_SOUND_SHEATH);
         }
         return;
     }
     if(musou.phase){
+        /* 61 F1. 62 has no corresponding weapon trigger. */
+        if(musou.demo_route==1&&musou.phase==MUSOU_ENTRY&&musou_entry_slot(world.slot))
+            lingyue_handling_sound(a,32,0.5f,62);
         if(musou.phase==MUSOU_SEAT){
             lingyue_handling_sound(a,1,52,WILDS_SOUND_HANDLING);
             lingyue_handling_sound(a,2,58,WILDS_SOUND_SHEATH);
         }
         return;
     }
+    /* wpEX03_00 26: Trigger 0x6be7466a at F17. The existing
+     * 922/F40 cue uses the same event 286588833 (request 54).
+     * The first ten GU frames cover source 0..28. No late replay. */
+    if(world.slot==PURSUIT_FIRST_SLOT&&world.move==W_SMALL&&
+       ascendance.radiance==RADIANCE_FOLLOW&&radiance_pursuit.independent&&
+       !ascendance.double_cut&&real(a,FRAME)<PURSUIT_FIRST_HIT_BEGIN)
+        lingyue_handling_sound(a,4,17.f*10.f/28.f,54);
     if(dividing_slot(world.slot)||radiance_pursuit_pose(u16(a,MOTION)))return;
 #endif
     /* Wilds motions 233, 235, 237 and 252 mapped to the GU clip phases.
