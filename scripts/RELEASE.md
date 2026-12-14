@@ -12,6 +12,13 @@ foreach ($platform in 'Recomp', 'Android', 'Switch') {
 }
 ```
 
+生成完动作资源后，先对 Switch 模板中的 `romfs/nativeNX/arc/player/quest/w07.arc` 运行事件表修复。将输出文件放回模板的原路径再打包，尤其是沿用旧版 ZIP 时。如果 Eden 使用同一份动作档，也要同步替换。
+
+```powershell
+python ./wilds-port/tools/test_motion_events.py
+python ./wilds-port/tools/repair_motion_events.py ./w07.arc ./w07.fixed.arc
+```
+
 更新三份安装说明里的版本与验证状态。用四个平台的上一版完整 ZIP 作为资源模板，将新安卓 `w07.arc` 传给 `--android-arc`。若有其他新增或变更的资源，先将它们同步到对应平台的资源模板。
 
 ```powershell
