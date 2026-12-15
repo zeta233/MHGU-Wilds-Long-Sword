@@ -291,6 +291,21 @@ static mut ARC14_STORAGE:BladeLightStorage=BladeLightStorage([0;256*1024]);
 static mut ARC14_POOL:NvnObject=NvnObject([0;1024]);
 #[cfg(ml_recomp_runtime)]
 static mut ARC14_GPU:NvnObject=NvnObject([0;1024]);
+#[cfg(ml_recomp_runtime)]
+static mut STEEL296_STORAGE:BladeLightStorage=BladeLightStorage([0;256*1024]);
+#[cfg(ml_recomp_runtime)]
+static mut STEEL296_POOL:NvnObject=NvnObject([0;1024]);
+#[cfg(ml_recomp_runtime)]
+static mut STEEL296_GPU:NvnObject=NvnObject([0;1024]);
+#[cfg(ml_recomp_runtime)]
+#[repr(align(4096))]
+struct ScarStorage([u8;768*1024]);
+#[cfg(ml_recomp_runtime)]
+static mut SCAR299_STORAGE:ScarStorage=ScarStorage([0;768*1024]);
+#[cfg(ml_recomp_runtime)]
+static mut SCAR299_POOL:NvnObject=NvnObject([0;1024]);
+#[cfg(ml_recomp_runtime)]
+static mut SCAR299_GPU:NvnObject=NvnObject([0;1024]);
 
 unsafe extern "C" {
     fn forge_graphics_registerTexture(texture:*mut u8, view:*const u8) -> u64;
@@ -433,6 +448,48 @@ pub unsafe extern "C" fn forge_onNvnInit(gpa:usize,device:*mut u8,_queue:*mut u8
                             if handle!=0 {
                                 crate::radiance::ARC14_TEXTURE.store(handle,core::sync::atomic::Ordering::Release);
                                 info!("Lingyue Pursuit: ARC14 profile ready");
+                            }
+                        }
+                    }
+                }
+                let st=core::ptr::addr_of_mut!(STEEL296_STORAGE).cast::<u8>();
+                let pool=core::ptr::addr_of_mut!(STEEL296_POOL).cast::<u8>();
+                let texture=core::ptr::addr_of_mut!(STEEL296_GPU).cast::<u8>();
+                let texels=include_bytes!("steel296.rgba");
+                defaults(t);set_device(t,device);size2d(t,256,128);format(t,0x25);
+                let size=storage_size(t).saturating_add(4095)&!4095;
+                if size>=texels.len() && size<=256*1024 {
+                    pool_defaults(p);pool_device(p,device);set_pool_store(p,st,size);
+                    if init_pool(pool,p)!=0 {
+                        set_texture_store(t,pool,0);
+                        if init_texture(texture,t)!=0 {
+                            let region=[0,0,0,256,128,1];
+                            write(texture,core::ptr::null(),region.as_ptr(),texels.as_ptr());
+                            let handle=forge_graphics_registerTexture(texture,core::ptr::null());
+                            if handle!=0 {
+                                crate::radiance::STEEL296_TEXTURE.store(handle,core::sync::atomic::Ordering::Release);
+                                info!("Lingyue Pursuit: STEEL296 profile ready");
+                            }
+                        }
+                    }
+                }
+                let st=core::ptr::addr_of_mut!(SCAR299_STORAGE).cast::<u8>();
+                let pool=core::ptr::addr_of_mut!(SCAR299_POOL).cast::<u8>();
+                let texture=core::ptr::addr_of_mut!(SCAR299_GPU).cast::<u8>();
+                let texels=include_bytes!("scar299.rgba");
+                defaults(t);set_device(t,device);size2d(t,256,704);format(t,0x25);
+                let size=storage_size(t).saturating_add(4095)&!4095;
+                if size>=texels.len() && size<=768*1024 {
+                    pool_defaults(p);pool_device(p,device);set_pool_store(p,st,size);
+                    if init_pool(pool,p)!=0 {
+                        set_texture_store(t,pool,0);
+                        if init_texture(texture,t)!=0 {
+                            let region=[0,0,0,256,704,1];
+                            write(texture,core::ptr::null(),region.as_ptr(),texels.as_ptr());
+                            let handle=forge_graphics_registerTexture(texture,core::ptr::null());
+                            if handle!=0 {
+                                crate::wound_fx::SCAR299_TEXTURE.store(handle,core::sync::atomic::Ordering::Release);
+                                info!("Lingyue Wounds: SCAR299 profile ready");
                             }
                         }
                     }

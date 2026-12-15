@@ -211,6 +211,8 @@ fn draw_authored(dl:&DrawList,size:ImVec2,kind:usize) {
 #[cfg(ml_recomp_runtime)]
 pub static EMBER_TEXTURE:AtomicU64=AtomicU64::new(0);
 #[cfg(ml_recomp_runtime)]
+pub static STEEL296_TEXTURE:AtomicU64=AtomicU64::new(0);
+#[cfg(ml_recomp_runtime)]
 pub static ARC14_TEXTURE:AtomicU64=AtomicU64::new(0);
 #[cfg(ml_recomp_runtime)]
 #[unsafe(no_mangle)]
@@ -368,7 +370,7 @@ fn draw_radiance23(dl:&DrawList,size:ImVec2,scale:f32,vis:&[f32;9]) {
         let taper=1.0-0.58*smooth((u-0.78)/0.22);
         let w=width*taper;
         let k=(u*8.0) as usize;
-        let g=gain*(0.74+u*0.16)*(vis[k]+(vis[k+1]-vis[k])*(u*8.0-k as f32));
+        let g=gain*(if cut{0.84}else{0.42})*(0.74+u*0.16)*(vis[k]+(vis[k+1]-vis[k])*(u*8.0-k as f32));
         let p=xy(u,0.0);
         for (r,alpha) in [(6.0,19.0),(3.2,36.0),(1.7,77.0)] {
             lens(dl,p,axis,len*0.082,w*r,(255,139,119,(alpha*g) as u8));
@@ -1103,6 +1105,7 @@ fn draw_shared33(dl:&DrawList,size:ImVec2,scale:f32,rail:&Option<Rail281>){
     let fade_ms=(lifetime*tune33(c+2)*if edge_only{1.19}else{1.24}).min(198.0);
     if power<0.004||fade_ms<1.0{return;}
     let id=ARC14_TEXTURE.load(Ordering::Acquire);
+    let dry=STEEL296_TEXTURE.load(Ordering::Acquire);
     let mix=|a:ImVec2,b:ImVec2,t:f32|ImVec2::new(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t);
     let len=|a:ImVec2,b:ImVec2|{
         let x=(a.x-b.x).abs();let y=(a.y-b.y).abs();
@@ -1121,9 +1124,9 @@ fn draw_shared33(dl:&DrawList,size:ImVec2,scale:f32,rail:&Option<Rail281>){
     if sweep230 {fx33_paint[3].fetch_add(1,Ordering::Relaxed);}
     if sweep230 || (mode==15 && source==550) {
         // Use only this frame's projected grip and tip, no retained screen location.
-        let gain=((style&0xffffff) as f32*0.001).min(1.0)*smooth(length/(64.0*px));
+        let gain=((style&0xffffff) as f32*0.001).min(1.0)*smooth(length/(64.0*px))*if sweep230{1.0}else{0.56};
         let width=(length*0.055).clamp(3.1*px,13.2*px);
-        let width=if sweep230 {width*1.32}else{width};
+        let width=if sweep230 {width*1.32}else{width*0.76};
         let span=1.0;
         let end=mix(a,t,span);
         let center=mix(a,t,0.5);
@@ -1411,7 +1414,16 @@ fn draw_shared33(dl:&DrawList,size:ImVec2,scale:f32,rail:&Option<Rail281>){
                     strip(0.68,1.01,0.21,color(255,239,228,(75.0*k)as u8),true);
                     strip(0.925,0.996,0.015,color(255,251,244,(198.0*k)as u8),true);
                 }
+                if !edge_only && !finish && dry!=0 {
+                    // Brush breakup follows radius and trail age, never screen pixels.
+                    let brush_uv=|x:f32,w:f32|uv(x,(96.5+30.0*w.clamp(0.0,1.0))/128.0);
+                    unsafe{ImDrawList_AddImageQuad(dl.raw(),ImTextureRef{_TexData:core::ptr::null_mut(),_TexID:dry},
+                        mix(u0,u1,0.28),u1,v1,mix(v0,v1,0.28),
+                        brush_uv(0.0,w0),brush_uv(1.0,w0),brush_uv(1.0,w1),brush_uv(0.0,w1),
+                        color(r,g,b,(95.0*k)as u8))}
+                }
                 if !edge_only{
+                    let k=k*if finish||dry==0{1.0}else{0.50};
                     strip(if finish{0.10}else{0.21},1.015,0.43,color(r,g,b,((if finish{65.0}else{40.0})*k) as u8),false);
                     strip(0.47,1.01,0.26,color(r,g,b,(48.0*k) as u8),true);
                     strip(0.71,1.025,0.16,color(255,163,108,(103.0*k) as u8),true);
@@ -1424,6 +1436,7 @@ fn draw_shared33(dl:&DrawList,size:ImVec2,scale:f32,rail:&Option<Rail281>){
                     strip(0.69,0.80,0.02,color(255,134,65,(93.0*k)as u8),true);
                     strip(0.81,1.13,0.01,color(255,151,66,(120.0*k)as u8),true);
                 }
+                let k=k*if finish||edge_only{1.0}else{0.72};
                 if mode!=11{strip(0.86,1.065,0.00,color(255,217,167,(129.0*k) as u8),true);}
                 strip(0.952,0.99,0.00,color(255,247,222,(175.0*k) as u8),true);
                 // Shared edge positions join adjacent cells exactly, including at pose boundaries.
@@ -1442,7 +1455,7 @@ fn draw_shared33(dl:&DrawList,size:ImVec2,scale:f32,rail:&Option<Rail281>){
                         let shape=if det>0.0{[p,q,s,r]}else{[r,s,q,p]};
                         crate::fill_overlay_polygon(dl,&shape,tint);
                     };
-                    let glow=k.min(1.0)*if mode==11{0.27}else if edge_only{0.76}else{1.0};
+                    let glow=k.min(1.0)*if mode==11{0.27}else if edge_only{0.76}else if finish{1.0}else{0.65};
                     if paired43{
                         // Faint inner brush and narrow hot edge. Both use the actual blade spans.
                         let v=k*(0.36+0.64*smooth(sweep/(44.0*px)));
@@ -2025,7 +2038,7 @@ fn coat266(dl:&DrawList,size:ImVec2,scale:f32,vis:&mut [f32;9],rail:&mut Option<
             let fade=vis[j].min(vis[j+1]);
             if fade<0.01 {continue;}
             let gap=metric288(x[j+1],y[j+1]);
-            let gain=fade*(if hot {1.0}else{0.65})*(if gap<3.0*unit {0.53}else{1.0});
+            let gain=fade*(0.63+0.16*(j%3)as f32)*(if hot {0.83}else{0.57})*(if gap<3.0*unit {0.53}else{1.0});
             for side in [&x,&y] {
                 let a=side[j];let b=side[j+1];
                 let span=metric288(a,b);
@@ -2098,76 +2111,44 @@ fn coat266(dl:&DrawList,size:ImVec2,scale:f32,vis:&mut [f32;9],rail:&mut Option<
         w[8]=w[8].min(w[7]*0.20);
         *rail=Some(Rail281{fork:false,slot:slot281,points:p,widths:w});
     }
-    let gain=if closed {1.0} else if hot {0.83} else {0.84};
-    let edge=|i:usize,k:f32,h:f32| {
-        let z=k*w[i]+h*unit*if chase{0.58}else{1.0};
-        let inset=if i==8 && closed {0.42*w[8]*k*k}else{0.0};
-        ImVec2::new(p[i].x+nx*z-dx/len*inset,p[i].y+ny*z-dy/len*inset)
-    };
-    let band=|l:f32,r:f32,pad:f32,rgb:(u8,u8,u8),alpha:f32|{
-        for i in 0..8 {
-            let opacity=vis[i].min(vis[i+1]);
-            if opacity<0.01 {continue;}
-            let ink=color(rgb.0,rgb.1,rgb.2,(alpha*gain*opacity)as u8);
-            let face=[edge(i,l,-pad),edge(i+1,l,-pad),edge(i+1,r,pad),edge(i,r,pad)];
-            crate::fill_overlay_polygon(dl,&face,ink);
-        }
-    };
-    band(-1.0,1.0,9.0,(255,109,73),10.0);
-    band(-1.0,1.0,4.5,(255,147,111),14.0);
-    band(-1.0,1.0,1.8,(255,169,136),21.0);
-    band(-1.0,1.0,0.0,(255,193,163),22.0);
-    band(-1.0,-0.95,0.20,(255,239,223),164.0);
-    band(-0.96,-0.79,0.0,(255,182,147),64.0);
-    band(0.95,1.0,0.20,(255,239,223),164.0);
-    band(0.79,0.96,0.0,(255,182,147),64.0);
-    // Parallel warm filaments remain on the mesh through the hold. A single
-    // release accent is driven by motion frame, independent of display FPS.
-    let slot=(key&0xffffff) as u32-1;
+    // Each transverse sample belongs to the same view and weapon pose.
+    // Reflect the highlight toward the convex face. At grazing angles blend
+    // the two faces instead of switching UV orientation in one frame.
+    use forge::sys::imgui::{ImDrawList_AddImageQuad,ImTextureRef};
+    let brush=STEEL296_TEXTURE.load(Ordering::Acquire);
+    let face=smooth(0.5+bend/(0.043*len+unit));
     let frame=((key>>32)&65535) as f32/16.0;
-    let flash=if slot==93 {
+    let flare=if slot281==93 {
         smooth((frame-5.5)/3.0)*(1.0-smooth((frame-9.5)/5.0))
-    } else {0.0};
-    let strength=if closed{1.0}else if hot{0.78}else{0.69};
+    }else{0.0};
+    let charge=if slot281==230 {smooth((frame-18.0)/45.0)}else{0.0};
+    let gain=if closed {0.61+0.24*charge}else if chase{0.49}
+        else if hot {0.76+0.22*flare}else{0.56};
+    let vertex=|j:usize,k:f32| {
+        let extent=1.65*w[j]+0.56*unit;
+        let bias=if j==8 && closed{0.34*w[8]}else{0.0};
+        ImVec2::new(p[j].x+nx*k*extent-dx/len*bias,p[j].y+ny*k*extent-dy/len*bias)
+    };
     for i in 0..8 {
-        let visible=vis[i].min(vis[i+1]);
-        if visible<0.01 {continue;}
-        let width=w[i].min(w[i+1])/unit;
-        let resolve=smooth((width-2.6)/3.8);
-        for k in [-0.64f32,-0.32,0.0,0.32,0.64] {
-            // Narrow views resolve three threads, then only a single spine.
-            let fine=smooth((width-6.2)/5.5);
-            let extra=if k==0.0 {1.0}else if k.abs()<0.5 {fine}else{resolve*(1.0-0.16*fine)};
-            if extra<0.01 {continue;}
-            // Fixed variation along the mesh, no scrolling during the hold.
-            let u=(i as f32+0.5)/8.0;
-            let ridge=1.0-((u-0.54-0.31*k)*1.54).abs().min(1.0);
-            let tint=0.76+0.36*ridge+0.08*k;
-            let ink=(strength*tint+0.28*flash)*visible*extra;
-            let rail=|j:usize,side:f32|{
-                let inset=if j==8 && closed {0.54}else{1.0};
-                let half=(0.265*unit+0.012*w[j]).min(0.112*w[j]);
-                let along=j as f32/8.0;
-                let offset=4.0*along*(1.0-along)*(0.039-0.10*k*k+0.065*k*(along-0.5));
-                edge(j,(k+offset)*inset,side*half/unit)
-            };
-            for (z,a,rgb) in [(3.65,58.0,(255,157,135)),(1.0,167.0,(255,238,227))] {
-                let face=[rail(i,-z),rail(i+1,-z),rail(i+1,z),rail(i,z)];
-                crate::fill_overlay_polygon(dl,&face,color(rgb.0,rgb.1,rgb.2,(a*ink)as u8));
-            }
+        let mask=vis[i].min(vis[i+1]);
+        if mask<0.01 {continue;}
+        let center=(i as f32+0.5)*0.125;
+        let cycle=(frame/57.0+1.0-center*0.68)%1.0;
+        let peak=1.0-smooth((cycle-0.5).abs()*6.0);
+        let amount=mask*(gain+peak*if hot{0.16}else{0.08});
+        if brush==0 {
+            let poly=[vertex(i,-0.47),vertex(i+1,-0.47),vertex(i+1,0.47),vertex(i,0.47)];
+            crate::fill_overlay_polygon(dl,&poly,color(255,170,96,(amount*63.0)as u8));
+            continue;
         }
-    }
-    if closed && vis[8]>0.01 {
-        // Close the cap with a shallow round-over inside the measured tip.
-        let cap=|k:f32,d:f32|ImVec2::new(p[8].x+nx*k*w[8]+dx/len*(d-0.42*w[8]*k*k),
-                                            p[8].y+ny*k*w[8]+dy/len*(d-0.42*w[8]*k*k));
-        for j in 0..8 {
-            let k=j as f32*0.25-1.0;
-            for (depth,alpha) in [(2.9,20.0),(1.2,36.0),(0.47,152.0)] {
-                let t=depth*unit;
-                let face=[cap(k,-t),cap(k,t),cap(k+0.25,t),cap(k+0.25,-t)];
-                crate::fill_overlay_polygon(dl,&face,color(255,221,198,(alpha*vis[8]) as u8));
-            }
+        let first=if closed{48.5}else{0.5};
+        let uv=|j:usize,v:f32| ImVec2::new((0.5+j as f32*31.875)/256.0,(first+v*47.0)/128.0);
+        for (side,g) in [(0.0,face),(1.0,1.0-face)]{
+            if g<0.01 {continue;}
+            unsafe{ImDrawList_AddImageQuad(dl.raw(),ImTextureRef{_TexData:core::ptr::null_mut(),_TexID:brush},
+                vertex(i,-1.0),vertex(i+1,-1.0),vertex(i+1,1.0),vertex(i,1.0),
+                uv(i,side),uv(i+1,side),uv(i+1,1.0-side),uv(i,1.0-side),
+                color(255,255,255,(amount*g*255.0)as u8))}
         }
     }
 }

@@ -216,7 +216,73 @@ static float surface_closest(WSurfaceVec p,WSurfaceVec a,WSurfaceVec b,WSurfaceV
     return best;
 }
 
-static unsigned surface_bind(void *target,const void *part,const float *contact,WSurfaceAnchor *anchor)
+/* One bounded, connected patch for a head hit on Khezu. A surface that
+ * already became visible must never slide when the viewer moves. */
+enum { WOUND_NEAR=48 };
+typedef struct {
+    unsigned count;
+    WSurfaceAnchor face[WOUND_NEAR];
+    unsigned char seen[WOUND_NEAR];
+} WSurfaceSearch;
+
+/* Bound the search from the skin projection, not the potentially
+ * distant contact of the collision sphere during jaw extension. */
+static WSurfaceAnchor nearby_hits[128];
+static void surface_connect(WSurfaceSearch *out,const WSurfaceAnchor *root,unsigned count)
+{
+    for(unsigned hop=0;hop<3;++hop){
+        unsigned begin=out->count;
+        for(unsigned q=0;q<count;++q){
+            WSurfaceAnchor *a=nearby_hits+q;
+            if(!a->model||a->mesh!=root->mesh)continue;
+            unsigned connected=0;
+            for(unsigned j=0;j<3;++j){
+                for(unsigned k=0;k<3;++k)if(a->vertex[j]==root->vertex[k])++connected;
+            }
+            if(connected==3)continue;
+            if(!connected&&hop){
+                for(unsigned prev=0;prev<begin&&!connected;++prev)
+                    for(unsigned j=0;j<3;++j)
+                        for(unsigned k=0;k<3;++k)
+                            if(a->vertex[j]==out->face[prev].vertex[k])connected=1;
+            }
+            if(!connected)continue;
+            out->seen[out->count]=0;
+            out->face[out->count++]=*a;
+            a->model=0;
+            if(out->count==WOUND_NEAR)return;
+        }
+        if(begin==out->count)break;
+    }
+}
+
+static void surface_nearby(WSurfaceSearch *out,WSurfaceModel *m,void *target,
+                           const WSurfaceAnchor *root,const float *affinity)
+{
+    WSurfaceMesh mesh;
+    if(!surface_mesh(m,target,root->mesh,&mesh)||!surface_vertices(m,&mesh,affinity))return;
+    WSurfaceVec a=wound_vertices[root->vertex[0]].p;
+    WSurfaceVec centre=surface_add(surface_add(a,
+        surface_sub(wound_vertices[root->vertex[1]].p,a),root->u),
+        surface_sub(wound_vertices[root->vertex[2]].p,a),root->v);
+    unsigned start=0,count=0;
+    for(unsigned n=0;n+2<mesh.indices_count&&count<128;++n){
+        if(u16(mesh.indices,2*(n+2))==65535){start=n+3;continue;}
+        if(n<start)continue;
+        unsigned id[3];if(!surface_face(&mesh,n,id))continue;
+        if((n-start)&1){unsigned t=id[1];id[1]=id[2];id[2]=t;}
+        if(wound_vertices[id[0]].affinity+wound_vertices[id[1]].affinity+wound_vertices[id[2]].affinity<1.f)continue;
+        WSurfaceVec p=wound_vertices[id[0]].p,b=wound_vertices[id[1]].p,c=wound_vertices[id[2]].p;
+        WSurfaceVec normal=surface_cross(surface_sub(b,p),surface_sub(c,p));
+        if(!(surface_dot(normal,normal)>.0001f))continue;
+        float u,v;
+        if(!(surface_closest(centre,p,b,c,&u,&v)<=54.f*54.f))continue;
+        nearby_hits[count++]=(WSurfaceAnchor){.model=m->model,.mesh=root->mesh,.vertex={id[0],id[1],id[2]},.u=u,.v=v};
+    }
+    surface_connect(out,root,count);
+}
+
+static unsigned surface_bind(void *target,const void *part,const float *contact,WSurfaceAnchor *anchor,WSurfaceSearch *search)
 {
     WSurfaceModel m;
     if(!surface_model(&m,target))return 0;
@@ -257,6 +323,7 @@ static unsigned surface_bind(void *target,const void *part,const float *contact,
             }
         }
     }
+    if(have&&search)surface_nearby(search,&m,target,anchor,affinity);
     return have;
 }
 

@@ -2168,6 +2168,19 @@ static void world_commit(void *a,WDecision d)
         immediate|=d.kind==W_MOTION&&d.move==W_SMALL&&d.slot==PURSUIT_SECOND_SLOT&&
             ascendance.radiance==RADIANCE_FOLLOW&&radiance_pursuit.independent&&
             radiance_pursuit.rewarded&&u16(a,MOTION)==0x500+PURSUIT_FIRST_SLOT;
+        /* A deferred chase-to-chase bind clears world_bound for the wall
+         * pass. Bind the next running pose before that pass, leaving the
+         * existing one-step guard, collider and attack handoff intact. */
+        if(d.kind==W_MOTION&&d.motion_contract&&d.move==W_THRUST&&
+           ascendance_chase_travel()&&d.slot==world.slot&&
+           !radiance_pursuit.brake_cancel&&!radiance_pursuit.wall_stall_frames&&
+           !radiance_pursuit.blocked_progress){
+            unsigned from_motion=u16(a,MOTION);
+            unsigned from_run=from_motion==0x500+PURSUIT_RUN_SLOT;
+            unsigned from_step=from_motion>=0x500&&radiance_pursuit_handoff_slot(from_motion-0x500);
+            immediate|=(d.slot==PURSUIT_RUN_SLOT&&(from_run||from_step))||
+                (d.slot==PURSUIT_BRAKE_SLOT&&from_run&&radiance_pursuit.speed>0);
+        }
         immediate|=flash_draw;
         force_draw|=flash_draw;
         force_draw|=double_draw&&hunter_style(a)==5;

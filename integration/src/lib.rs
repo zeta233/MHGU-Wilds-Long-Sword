@@ -106,6 +106,20 @@ extern "C" fn ml_ascendance_gauge(value: u32) { ASCENDANCE_GAUGE.store(value, Or
 #[cfg(ml_world_combat)]
 static WILDS_WOUNDS: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
 #[cfg(ml_world_combat)]
+static SKIN_BITS:[[AtomicU32;129];12]=[const{[const{AtomicU32::new(0)};129]};12];
+#[cfg(ml_world_combat)]
+#[unsafe(no_mangle)]
+extern "C" fn ml_skin_mask(slot:u32,tag:u32,words:*const u32){
+    if let Some(out)=SKIN_BITS.get(slot as usize){
+        out[128].store(0,Ordering::SeqCst);
+        if words.is_null(){return;}
+        for i in 0..128{out[i].store(unsafe{*words.add(i)},Ordering::Relaxed);}
+        out[128].store(tag,Ordering::Release);
+    }
+}
+#[cfg(ml_world_combat)]
+static WOUND_SURFACES: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
+#[cfg(ml_world_combat)]
 static WILDS_LOCK_HINT: AtomicU32 = AtomicU32::new(0);
 #[cfg(all(ml_world_combat, ml_wilds_moves, ml_recomp_runtime))]
 unsafe extern "C" { fn ml_hud_right_offset() -> u32; }
@@ -128,9 +142,11 @@ extern "C" fn ml_wilds_focus(value: u32) {
 
 #[cfg(ml_world_combat)]
 #[unsafe(no_mangle)]
-extern "C" fn ml_wilds_wound(slot: u32, value: u32, detail: u32) {
+extern "C" fn ml_wilds_wound(slot: u32, value: u32, detail: u32, extra:u32, meta:u32) {
     if let Some(marker) = WILDS_WOUNDS.get(slot as usize) {
-        marker.store(((detail as u64) << 32) | value as u64, Ordering::Relaxed);
+        let tag=(value&0x00ff_ffff)|((meta|(value>>24&128))<<24);
+        WOUND_SURFACES[slot as usize].store((extra as u64)<<32|tag as u64, Ordering::Relaxed);
+        marker.store(((detail as u64) << 32) | value as u64, Ordering::Release);
     }
 }
 
@@ -171,7 +187,7 @@ fn draw_gauge_glow() {
     let charge = WILDS_CHARGE.swap(0, Ordering::Relaxed);
     let focus = WILDS_FOCUS.swap(0, Ordering::Relaxed);
     let lock_hint = WILDS_LOCK_HINT.swap(0, Ordering::Relaxed);
-    let wounds = core::array::from_fn::<_, 12, _>(|slot| WILDS_WOUNDS[slot].swap(0, Ordering::Relaxed));
+    let wounds = core::array::from_fn::<_, 12, _>(|slot| WILDS_WOUNDS[slot].swap(0, Ordering::Acquire));
     #[cfg(ml_ascendance_prototype)]
     let boost = boost_hud::render_state(ASCENDANCE_GAUGE.load(Ordering::Relaxed));
     #[cfg(not(ml_ascendance_prototype))]

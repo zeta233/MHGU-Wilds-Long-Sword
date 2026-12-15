@@ -3,7 +3,15 @@
 #include "world_wound_surface.inc"
 enum { WOUND_MONSTERS=10, WOUND_PARTS=8, WOUND_MARKERS=12 };
 enum { WOUND_REACTION_DEFEAT=1, WOUND_REACTION_FLINCH=2, WOUND_REACTION_HEAVY=3 };
-static const float wound_break_flash_time=.85f;
+/* Only affects the projected scuff. The popup keeps its original .85s. */
+static const float wound_break_flash_time=1.20f;
+typedef struct {
+    WSurfaceVec origin,normal,edge;
+    float deadline;
+    const void *target;
+    unsigned opacity,contact;
+} WoundSpray;
+static WoundSpray wound_spray[WOUND_MONSTERS][WOUND_PARTS];
 typedef struct {
     unsigned progress;
     float until,recover,flash;
@@ -31,7 +39,7 @@ static WWoundExecution wound_execution[WOUND_MONSTERS];
 static int (*world_original_monster_reaction)(void *);
 static int (*world_original_monster_action)(void *,unsigned,unsigned,unsigned);
 
-extern void ml_wilds_wound(unsigned,unsigned,unsigned);
+extern void ml_wilds_wound(unsigned,unsigned,unsigned,unsigned,unsigned);
 
 static void world_wound_owner(void *a)
 {
@@ -398,8 +406,10 @@ static unsigned world_wound_position(void *target,const WWound *w,float *p)
     return 1;
 }
 
-static void world_wound_anchor(WWound *w,void *target,const void *part,const float *point)
+static WSurfaceSearch wound_head[WOUND_MONSTERS];
+static void world_wound_anchor(WWound *w,void *target,const void *part,const float *point,WSurfaceSearch *search)
 {
+    if(search)search->count=0;
     w->part_table=0;w->surface.model=0;
     const void *table=world_wound_part_table(target);
     if(!table||(uptr)part<(uptr)table)return;
@@ -425,7 +435,9 @@ static void world_wound_anchor(WWound *w,void *target,const void *part,const flo
     const float *m=world_bone(target,bone);
     if(!m||!world_inverse(m,point,w->local))return;
     w->bone=bone;w->part_index=offset/44;w->part_table=table;
-    if(surface_bind(target,part,point,&w->surface))
+    /* Only the Khezu head row observed in the Q423 traces. */
+    if(w->part_index!=0||word(target,0)-main_base!=0x179c9c0u)search=0;
+    if(surface_bind(target,part,point,&w->surface,search))
         log_event("wilds_wound_surface",(u32)(uptr)target,w->part_index,w->surface.mesh,bone);
 }
 
@@ -435,6 +447,7 @@ static void world_consume_wound(void *actor,WMonsterWounds *monster,unsigned reg
     void *target=monster->target,*status=monster->status;
     w->progress=0;w->until=0;w->recover=world_elapsed+12;
     w->flash=world_elapsed+wound_break_flash_time;w->burst_shown=0;
+    wound_spray[monster-wilds_wounds][region]=(WoundSpray){0};
 #if ML_ASCENDANCE_PROTOTYPE
     ascendance_hit(actor,0,target,1,0);
 #endif
@@ -740,7 +753,19 @@ static void world_monster_wound_damage(void *manager,void *attack,void *target,v
         if(w->progress>=limit){
             log_event("wilds_wound_damage_break",world.actor,(u32)(uptr)target,region,w->progress);
             /* The hit already dealt its damage. This path only closes the wound. */
+            WSurfaceVec contact={0};
+            if(point){
+                const float *hit=(const float *)point;
+                contact=(WSurfaceVec){hit[0],hit[1],hit[2]};
+            }
             world_consume_wound(actor,monster,region,0);
+            /* This is a verified ordinary hit on the same region. Keep the
+             * skin mark at the old wound, but let the spray use the new hit. */
+            if(point&&surface_dot(contact,contact)<1.e10f){
+                WoundSpray *spray=&wound_spray[slot][region];
+                spray->origin=contact;spray->contact=1;
+                spray->deadline=w->flash;
+            }
         }
         return;
     }
@@ -751,7 +776,7 @@ static void world_monster_wound_damage(void *manager,void *attack,void *target,v
     unsigned opening=(threshold*65+99)/100;if(opening<24)opening=24;
     w->progress+=damage;
     if(w->progress>=opening){
-        world_wound_anchor(w,target,part,(const float *)point);
+        world_wound_anchor(w,target,part,(const float *)point,region==0?&wound_head[slot]:0);
         note71(target,4,region,w->progress);
         w->until=world_elapsed+90;
         log_event("wilds_wound_open",world.actor,(u32)(uptr)target,region,w->progress);
@@ -854,6 +879,56 @@ static unsigned wound_project_axes(WSurfaceVec point,WSurfaceVec edge,WSurfaceVe
         (wound_axis_component(v[0]-center[0])<<16)|(wound_axis_component(v[1]-center[1])<<24);
 }
 
+/* Khezu can begin a wound on the folded underside of the jaw. Look
+ * for the first stable, visible part of the same mark, then lock it.
+ * The physical hit, bone and focus-strike target stay unchanged. */
+
+static float wound_face_visibility(WSurfaceVec point,WSurfaceVec normal,WSurfaceVec eye,
+                                   const WWoundOccluder *volumes,unsigned count,unsigned row)
+{
+    WSurfaceVec ray=surface_sub(eye,point);
+    float facing=surface_dot(normal,ray),metric=surface_dot(normal,normal)*surface_dot(ray,ray);
+    if(!(facing>0&&facing*facing>.04f*metric))return 0;
+    float f=(facing/att_sqrt(metric)-.20f)*3.2f;
+    return (f<1.f?f:1.f)*wound_occlusion(point,ray,volumes,count,row);
+}
+static void wound_acquire(WSurfaceSearch *search,WSurfaceModel *m,void *target,WWound *w,
+                           WSurfaceVec *point,WSurfaceVec *normal,WSurfaceVec *edge,WSurfaceVec eye,
+                           WWoundOccluder *volumes,unsigned count,unsigned view)
+{
+    if(wound_face_visibility(*point,*normal,eye,volumes,count,w->part_index)>=.5f/7.f){
+        search->count=0;return;
+    }
+    unsigned chosen=WOUND_NEAR;
+    float best=0;
+    for(unsigned k=0;k<search->count;++k){
+        WSurfaceVec p,n,e;
+        unsigned prev=search->seen[k];search->seen[k]=0;
+        if(!surface_sample(m,target,search->face+k,&p,&n,&e))continue;
+        WSurfaceVec delta=surface_sub(p,*point);
+        float d2=surface_dot(delta,delta);
+        if(!(d2<=54.f*54.f))continue;
+        float vis=wound_face_visibility(p,n,eye,volumes,count,w->part_index);
+        if(!(vis>=.40f))continue;
+        _Alignas(16) float xy[4];
+        wound_project(xy,p,view);
+        if(!(xy[3]>0&&xy[2]>0&&xy[0]>0&&xy[0]<1280&&xy[1]>0&&xy[1]<720))continue;
+        if(!wound_project_axes(p,e,n,xy,view))continue;
+        search->seen[k]=1;
+        if(!prev)continue;
+        float score=vis/(400.f+d2);
+        if(score>best){best=score;chosen=k;}
+    }
+    if(chosen<WOUND_NEAR){
+        w->surface=search->face[chosen];
+        surface_sample(m,target,&w->surface,point,normal,edge);
+        search->count=0;
+    }
+}
+
+
+#include "wound_mask.inc"
+extern void ml_skin_mask(unsigned,unsigned,const unsigned *);
 static void world_wound_markers(void *a,void *camera)
 {
     unsigned aiming=(ml_pad_raw_bits()&PAD_FOCUS)&&(byte(a,DRAWN)&1);
@@ -863,6 +938,8 @@ static void world_wound_markers(void *a,void *camera)
     if(view<0)return;
     world_wound_owner(a);
     unsigned marker=0;
+    struct { unsigned packed,axes,meta; } air[WOUND_MARKERS];
+    unsigned airborne=0;
 #if ML_TRACE_EVENTS
     static unsigned previous_style;
     unsigned visible_style=0;
@@ -881,12 +958,63 @@ static void world_wound_markers(void *a,void *camera)
             WWound *w=m->parts+j;
             unsigned broken=w->flash>world_elapsed;
             unsigned open=w->until>world_elapsed&&(int)word(m->status,0x370)>0;
-            if((!broken&&!open)||!w->surface.model||!table||w->part_table!=table)continue;
+            if((!broken&&!open)||!table||w->part_table!=table)continue;
+            float age=broken?wound_break_flash_time-(w->flash-world_elapsed):0.f;
+            if(age<0.f)age=0.f;
+            WoundSpray *spray=&wound_spray[i][j];
+            if(broken&&age<.105f&&spray->contact&&!spray->target&&spray->deadline==w->flash){
+                WSurfaceVec ray=surface_sub(eye,spray->origin);
+                float len=att_sqrt(surface_dot(ray,ray));
+                if(!volumes_ready){
+                    volume_count=wound_occluders(m->target,table,volumes,sizeof(volumes)/sizeof(*volumes));
+                    volumes_ready=1;
+                }
+                /* Test every occluder here, including the opening part. */
+                float vis=wound_occlusion(spray->origin,ray,volumes,volume_count,~0u);
+                if(len>2.f&&vis>.10f){
+                    spray->normal=(WSurfaceVec){ray.x/len,ray.y/len,ray.z/len};
+                    spray->edge=(WSurfaceVec){ray.z/len,.43f,-ray.x/len};
+                    spray->target=m->target;spray->opacity=7;
+                }
+            }
+            /* The plume leaves a visible contact in world space. It is projected
+             * again every update, independent of the later skin orientation. */
+            if(broken&&age>=0.f&&age<.68f&&spray->target==m->target&&
+               spray->deadline==w->flash&&airborne<WOUND_MARKERS){
+                WSurfaceVec center=surface_add(spray->origin,spray->normal,age*(74.f-53.f*age));
+                center.y+=age*(31.f-18.f*age);
+                _Alignas(16) float xy[4];
+                wound_project(xy,center,view);
+                if(xy[3]>0&&xy[2]>0&&xy[0]>0&&xy[0]<1280&&xy[1]>0&&xy[1]<720){
+                    if(!volumes_ready){
+                        volume_count=wound_occluders(m->target,table,volumes,sizeof(volumes)/sizeof(*volumes));
+                        volumes_ready=1;
+                    }
+                    float oc=wound_occlusion(center,surface_sub(eye,center),volumes,volume_count,
+                                             spray->contact?~0u:w->part_index);
+                    unsigned opa=(unsigned)(oc*spray->opacity+.5f);
+                    if(opa){
+                        unsigned sx=(unsigned)(xy[0]*(4094.f/1280)),sy=(unsigned)((720-xy[1])*(4094.f/720));
+                        unsigned ticks=(unsigned)(127.f*age/wound_break_flash_time+.5f);
+                        air[airborne].packed=(128u+ticks)<<24|sy<<12|sx;
+                        air[airborne].axes=wound_project_axes(center,spray->edge,spray->normal,xy,view);
+                        air[airborne++].meta=(opa<<4)|(((i*3u+j)&3u)<<2)|(spray->contact?3u:1u);
+                    }
+                }
+            }
+            if(!w->surface.model)continue;
             const void *part=(const void *)((uptr)table+44*w->part_index);
             if(((unsigned (*)(void *,unsigned))(*(uptr **)m->target)[0x370/4])(m->target,u16(part,12)))continue;
             if(!loaded){if(!surface_model(&model,m->target))break;loaded=1;}
             WSurfaceVec point,normal,edge;
             if(!surface_sample(&model,m->target,&w->surface,&point,&normal,&edge))continue;
+            if(j==0&&!broken&&wound_head[i].count){
+                if(!volumes_ready){
+                    volume_count=wound_occluders(m->target,table,volumes,sizeof(volumes)/sizeof(*volumes));
+                    volumes_ready=1;
+                }
+                wound_acquire(wound_head+i,&model,m->target,w,&point,&normal,&edge,eye,volumes,volume_count,view);
+            }
             /* The strip winding tells us which wounds face away from the camera. */
             WSurfaceVec view_dir=surface_sub(eye,point);
             float facing=surface_dot(normal,view_dir);
@@ -909,9 +1037,24 @@ static void world_wound_markers(void *a,void *camera)
             if(screen[3]>0&&screen[2]>0&&screen[0]>0&&screen[0]<1280&&screen[1]>0&&screen[1]<720){
                 unsigned sx=(unsigned)(screen[0]*(4094.0f/1280));
                 unsigned sy=(unsigned)((720-screen[1])*(4094.0f/720));
-                unsigned detail=broken?w->burst_damage:wound_project_axes(point,edge,normal,screen,view);
+                // Break scuffs follow the same projected triangle as the live decal.
+                unsigned axes=wound_project_axes(point,edge,normal,screen,view);
+                unsigned detail=broken?w->burst_damage:axes;
                 if(!broken&&!detail)continue;
-                ml_wilds_wound(marker++,kind<<24|sy<<12|sx,detail);
+                unsigned meta=(opacity<<4)|(((i*3u+j)&3u)<<2);
+                if(broken&&age<.105f&&(!spray->target||spray->deadline!=w->flash)&&metric>.0001f){
+                    float len=att_sqrt(surface_dot(normal,normal));
+                    if(len>.0001f){
+                        spray->origin=point; spray->edge=edge;spray->contact=0;
+                        spray->normal=(WSurfaceVec){normal.x/len,normal.y/len,normal.z/len};
+                        spray->target=m->target;spray->deadline=w->flash;
+                        spray->opacity=opacity<4?4:opacity;
+                        meta|=2u; /* first visible sample, before the detached plume */
+                    }
+                }
+                unsigned phase=(unsigned)(world_elapsed*60.f)&63u;
+                ml_skin_mask(marker,kind<<24|sy<<12|sx,wound_mask(marker,&model,m->target,&w->surface,point,view,sx,sy));
+                ml_wilds_wound(marker++,kind<<24|sy<<12|sx,detail,broken?axes:phase,meta);
 #if ML_TRACE_EVENTS
                 unsigned style=broken?3:kind&3;
                 if(!visible_style&&style!=previous_style)
@@ -924,7 +1067,9 @@ static void world_wound_markers(void *a,void *camera)
             }
         }
     }
-    for(;marker<WOUND_MARKERS;++marker)ml_wilds_wound(marker,0,0);
+    for(unsigned k=0;k<airborne&&marker<WOUND_MARKERS;++k)
+        ml_wilds_wound(marker++,air[k].packed,0,air[k].axes,air[k].meta);
+    for(;marker<WOUND_MARKERS;++marker)ml_wilds_wound(marker,0,0,0,0);
 #if ML_TRACE_EVENTS
     if(previous_style&&!visible_style)log_event("wilds_wound_visible",0,0,0,0);
     previous_style=visible_style;

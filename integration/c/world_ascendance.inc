@@ -1937,8 +1937,16 @@ static WDecision ascendance_pursuit_run(void *a,WObservation *o,unsigned valid,f
             radiance_pursuit.speed+=.75f*frames;
             if(radiance_pursuit.speed>top)radiance_pursuit.speed=top;
         }
-        if(frame>=PURSUIT_LOOP_START+PURSUIT_LOOP_FRAMES||o->base.motion_finished)
-            return ascendance_pursuit_motion(PURSUIT_RUN_SLOT,PURSUIT_LOOP_START,0);
+        if(frame>=PURSUIT_LOOP_START+PURSUIT_LOOP_FRAMES||o->base.motion_finished){
+            /* The run tail repeats the pose 34 frames earlier (114 == 80).
+             * Immediate binding replaces the old pending tick. Preserve the
+             * next gait sample at the current simulation rate. */
+            float resume=PURSUIT_LOOP_START;
+            if(frame>=114.f&&frame<=PURSUIT_RUN_FRAMES&&frames>0&&
+               !radiance_pursuit.wall_stall_frames&&!radiance_pursuit.blocked_progress)
+                resume=frame+frames-34.f;
+            return ascendance_pursuit_motion(PURSUIT_RUN_SLOT,resume,0);
+        }
     }
     return (WDecision){0};
 }
@@ -2002,6 +2010,31 @@ static WDecision ascendance_valor_finish(const WObservation *o,unsigned flash)
     return d;
 }
 
+/* Share the existing second-cut handoff with Peerless. Demo HUD confirms
+ * the commands, not the first eligible frame. No carry from the chase X. */
+enum { PURSUIT_LINK_FRAME=20 };
+static WDecision pursuit_recovery_link(const WObservation *o,unsigned edge)
+{
+    if(ascendance.valor_flash||o->valor_style||o->valor||ascendance.double_cut||
+       !radiance_pursuit.independent||!radiance_pursuit.rewarded||
+       world.slot!=PURSUIT_SECOND_SLOT||world.move!=W_SMALL||
+       !o->alive||!o->drawn||!o->grounded||!o->resources_ready||
+       o->base.animation_frame<PURSUIT_LINK_FRAME)return (WDecision){0};
+    unsigned keys=o->base.held;
+    WDecision d={0};
+    if(keys==(ML_R|ML_X)&&(edge&(PAD_R|PAD_X)))
+        d=w_dividing_spirit_attack(&world,o,keys);
+    else if(keys==(ML_R|ML_B)&&(edge&(PAD_R|PAD_B)))
+        d=w_dividing_sheathe(&world,o);
+    else if(keys==ML_A&&(edge&PAD_A)){
+        d=w_leave(&world);d.kind=W_NATIVE;d.native_action=25;d.heading=o->base.heading;
+    }else if(keys==ML_X&&(edge&PAD_X)){
+        if(o->rank==3)d=w_wilds_enter(&world,o,W_CHIJIN);
+        else {d=w_leave(&world);d.kind=W_NATIVE;d.native_action=0;d.heading=o->base.heading;}
+    }
+    if(d.kind!=W_KEEP)recoil61_finish();
+    return d;
+}
 static WDecision ascendance_pursuit_cuts(void *a,WObservation *o,unsigned edge)
 {
     if(o->state!=16||o->base.native_action!=w_action(W_SMALL)||o->base.motion!=0x500+world.slot)
@@ -2150,6 +2183,10 @@ static WDecision ascendance_pursuit_cuts(void *a,WObservation *o,unsigned edge)
         }
     }
 #endif
+    if(!first){
+        WDecision link=pursuit_recovery_link(o,edge);
+        if(link.kind!=W_KEEP)return link;
+    }
     if(ascendance.valor_flash&&!first)ascendance_valor_follow_input(o,edge);
     unsigned end=first?PURSUIT_FIRST_FRAMES-3:PURSUIT_SECOND_FRAMES-1;
     /* X requests the pursuit once. Further X presses may arrive on the
@@ -2718,7 +2755,7 @@ static WDecision ascendance_musou_command(void *a,WObservation *o,unsigned raw,u
     if(!musou.phase){
         if(ascendance.remaining<=0||ascendance.radiance!=RADIANCE_FOLLOW||!radiance_pursuit.rewarded||
            world.move!=W_SMALL||!bound||!o->grounded||
-           (radiance_pursuit.independent?(world.slot!=PURSUIT_SECOND_SLOT||frame<20):(frame<37||frame>=70))||
+           (radiance_pursuit.independent?(world.slot!=PURSUIT_SECOND_SLOT||frame<PURSUIT_LINK_FRAME):(frame<37||frame>=70))||
            o->base.held!=ML_R)return (WDecision){0};
         unsigned from_second=radiance_pursuit.independent;
         WDecision d=ascendance_musou_start(a,o);
