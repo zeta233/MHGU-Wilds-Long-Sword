@@ -511,6 +511,23 @@ static u32 world_view(void *out,void *camera)
     }
     unsigned lens242=inspect242;
     /* Opt-in isolated replay view only, no controller binding. */
+    /* QA only. Look at the palm from the outside of the glove. */
+    if((lens242==7||lens242==8)&&u16(a,MOTION)==0x500+41){
+        unsigned left=lens242==8;
+        const float *hand=((const float *(*)(void *,u32))(*(uptr **)a)[0x54/4])(a,left?8:12);
+        const float *opposite=((const float *(*)(void *,u32))(*(uptr **)a)[0x54/4])(a,left?12:8);
+        if(hand&&opposite){
+            float dx=opposite[12]-hand[12],dz=opposite[14]-hand[14];
+            float reach=(left?-72.f:72.f)/att_sqrt(dx*dx+dz*dz+1.f);
+            float delta[3]={-dz*reach,left?22.f:14.f,dx*reach};
+            for(unsigned i=0;i<3;i++){
+                float at=hand[12+i]+(left?5.79f:-5.79f)*hand[i]-2.86f*hand[4+i];
+                set_real(camera,0x40+4*i,at+delta[i]);
+                set_real(camera,0x60+4*i,at);
+            }
+            clamp_eye=frame_action=1;
+        }
+    }
     if(lens242>=4&&lens242<=6&&u16(a,MOTION)==0x500+94){
         const float *hand=((const float *(*)(void *,u32))(*(uptr **)a)[0x54/4])(a,12);
         if(hand){
@@ -761,6 +778,7 @@ static void world_camera(void *camera)
         focus_camera_yaw=(word(camera,0x9dc)+32768u)&65535u;
 #if !ML_SWITCH_NO_OVERLAY
         if((int16_t)u16(a,HP)>0){
+            world_fx_sample(a);
             world_wound_markers(a,camera);
 #if ML_ASCENDANCE_PROTOTYPE && ML_WORLD_PRESENTATION
             world_radiance_overlay(a,camera);

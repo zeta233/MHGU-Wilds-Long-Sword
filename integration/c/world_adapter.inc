@@ -276,6 +276,22 @@ static int world_hit=-1;
 static unsigned world_attack_id,world_attack_actor,world_attack_owned,world_contact_seen;
 static unsigned world_counter_seen;
 static float world_elapsed;
+/* FX306: pending overlays must finish even when the native damage action
+ * no longer runs world_follow_tick. Only the presentation timeline advances.
+ * The simulation delta is in 60 Hz frames, not render or controller ticks. */
+static float world_fx_gap;
+static float world_fx_now(void){return world_elapsed+world_fx_gap;}
+static void world_fx_sample(void *a)
+{
+    static unsigned last_sample;
+    static float last_elapsed;
+    float step=real(a,0x1c);
+    if(last_sample!=sample_sequence&&u16(a,STATE)==64&&
+       world_elapsed==last_elapsed&&step>0.f&&step<30.f)
+        world_fx_gap+=step/60.f;
+    last_sample=sample_sequence;
+    last_elapsed=world_elapsed;
+}
 static void set_real(void *a,u32 at,float x){*(float *)((uptr)a+at)=x;}
 #if ML_WILDS_MOVES
 static void world_red_time(void *a,int change,unsigned source)

@@ -446,7 +446,7 @@ static void world_consume_wound(void *actor,WMonsterWounds *monster,unsigned reg
     WWound *w=monster->parts+region;
     void *target=monster->target,*status=monster->status;
     w->progress=0;w->until=0;w->recover=world_elapsed+12;
-    w->flash=world_elapsed+wound_break_flash_time;w->burst_shown=0;
+    w->flash=world_fx_now()+wound_break_flash_time;w->burst_shown=0;
     wound_spray[monster-wilds_wounds][region]=(WoundSpray){0};
 #if ML_ASCENDANCE_PROTOTYPE
     ascendance_hit(actor,0,target,1,0);
@@ -956,10 +956,10 @@ static void world_wound_markers(void *a,void *camera)
         unsigned loaded=0,volume_count=0,volumes_ready=0;
         for(unsigned j=0;j<WOUND_PARTS&&marker<WOUND_MARKERS;++j){
             WWound *w=m->parts+j;
-            unsigned broken=w->flash>world_elapsed;
+            unsigned broken=w->flash>world_fx_now();
             unsigned open=w->until>world_elapsed&&(int)word(m->status,0x370)>0;
             if((!broken&&!open)||!table||w->part_table!=table)continue;
-            float age=broken?wound_break_flash_time-(w->flash-world_elapsed):0.f;
+            float age=broken?wound_break_flash_time-(w->flash-world_fx_now()):0.f;
             if(age<0.f)age=0.f;
             WoundSpray *spray=&wound_spray[i][j];
             if(broken&&age<.105f&&spray->contact&&!spray->target&&spray->deadline==w->flash){
@@ -1030,7 +1030,7 @@ static void world_wound_markers(void *a,void *camera)
             unsigned opacity=(unsigned)(7.f*visibility+.5f);
             if(!opacity)continue;
             /* The high bit distinguishes break flashes from posed wound decals. */
-            unsigned kind=broken?0x80u+(unsigned)(127.f*(1.f-(w->flash-world_elapsed)/wound_break_flash_time)+.5f):
+            unsigned kind=broken?0x80u+(unsigned)(127.f*(1.f-(w->flash-world_fx_now())/wound_break_flash_time)+.5f):
                 (opacity<<4)|(((i*3u+j)&3u)<<2)|(1u+aiming);
             _Alignas(16) float screen[4];
             wound_project(screen,point,view);
@@ -1052,7 +1052,7 @@ static void world_wound_markers(void *a,void *camera)
                         meta|=2u; /* first visible sample, before the detached plume */
                     }
                 }
-                unsigned phase=(unsigned)(world_elapsed*60.f)&63u;
+                unsigned phase=(unsigned)(world_fx_now()*60.f)&63u;
                 ml_skin_mask(marker,kind<<24|sy<<12|sx,wound_mask(marker,&model,m->target,&w->surface,point,view,sx,sy));
                 ml_wilds_wound(marker++,kind<<24|sy<<12|sx,detail,broken?axes:phase,meta);
 #if ML_TRACE_EVENTS

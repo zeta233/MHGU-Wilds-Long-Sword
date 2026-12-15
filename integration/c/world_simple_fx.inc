@@ -393,7 +393,7 @@ static void *pursuit_fan_resource[7];
 typedef struct {
     void *actor;
     unsigned generation,area,yaw,ready,slot,waves;
-    float birth,pulse,point[3];
+    float birth,pulse,point[3],hit_clock;
 } PursuitContactFx;
 static PursuitContactFx pursuit_fan,pursuit_finisher;
 
@@ -410,7 +410,7 @@ static void world_pursuit_fan_begin(void *a,const void *target,const float *poin
     float dx=point[0]-real(target,0x40),dz=point[2]-real(target,0x48);
     *fx=(PursuitContactFx){.actor=a,.generation=bind_generation,.area=area,.ready=1,.slot=world.slot,
         .yaw=dx*dx+dz*dz>36.f?world_direction(dx,dz):u16(a,HEADING)+32768u,
-        .birth=world_elapsed,.point={point[0],point[1],point[2]}};
+        .hit_clock=world_elapsed,.birth=world_fx_now(),.point={point[0],point[1],point[2]}};
     if(first){
         pursuit_contact_shape_receipts[4]=fx->yaw&65535u;
         ++pursuit_contact_shape_receipts[6];
@@ -432,23 +432,23 @@ static void pursuit_fan_tick(void *a)
 {
     /* Hit-stop may rebind the first pose; the confirmed hit owns both poses. */
     if(pursuit_fan.actor==a&&pursuit_fan.area==byte(a,AREA)&&radiance_pursuit.independent&&
-       radiance_pursuit.rewarded&&pursuit_fan.birth==radiance_pursuit.first_hit_time&&
+       radiance_pursuit.rewarded&&pursuit_fan.hit_clock==radiance_pursuit.first_hit_time&&
        (world.slot==PURSUIT_FIRST_SLOT||world.slot==PURSUIT_SECOND_SLOT)){
         pursuit_fan.generation=bind_generation;
         pursuit_fan.slot=world.slot;
     }
     if(pursuit_contact_fx_active(&pursuit_fan,a)&&pursuit_fan.waves<6&&
-       world_elapsed-pursuit_fan.birth<.52f&&(!pursuit_fan.waves||world_elapsed-pursuit_fan.pulse>=.095f)){
-        pursuit_fan.pulse=world_elapsed;
+       world_fx_now()-pursuit_fan.birth<.52f&&(!pursuit_fan.waves||world_fx_now()-pursuit_fan.pulse>=.095f)){
+        pursuit_fan.pulse=world_fx_now();
         ++pursuit_fan.waves;
         pursuit_first_emission=1;
         for(unsigned i=2;i<=4;++i)world_sfx_emit(a,pursuit_fan.point,0x3fe8+i);
         pursuit_first_emission=0;
     }
     if(pursuit_contact_fx_active(&pursuit_finisher,a)&&pursuit_finisher.waves<5&&
-       world_elapsed-pursuit_finisher.birth<.56f&&
-       (!pursuit_finisher.waves||world_elapsed-pursuit_finisher.pulse>=.12f)){
-        pursuit_finisher.pulse=world_elapsed;
+       world_fx_now()-pursuit_finisher.birth<.56f&&
+       (!pursuit_finisher.waves||world_fx_now()-pursuit_finisher.pulse>=.12f)){
+        pursuit_finisher.pulse=world_fx_now();
         if(!pursuit_finisher.waves){
             world_sfx_emit(a,pursuit_finisher.point,0x3fe8);
             world_sfx_emit(a,pursuit_finisher.point,0x3fe9);
@@ -467,8 +467,8 @@ static int pursuit_fan_draw(void *g,void *particle,u32 res,void *a)
     const unsigned first=i>=2&&i<=4,core=i<2;
     const PursuitContactFx *fx=first?&pursuit_fan:&pursuit_finisher;
     volatile u32 *receipts=first?pursuit_light_receipts:pursuit_fan_receipts;
-    const float age=world_elapsed-fx->birth;
-    const float pulse_age=world_elapsed-(core?fx->birth:fx->pulse);
+    const float age=world_fx_now()-fx->birth;
+    const float pulse_age=world_fx_now()-(core?fx->birth:fx->pulse);
     const float life=core?.14f:first?.15f:.19f;
     const unsigned visible=pursuit_contact_fx_active(fx,a)&&fx->waves&&
         pulse_age>=0.f&&pulse_age<life&&age<.65f;
@@ -757,7 +757,7 @@ static int world_poly_update(void *g)
     float normal[3]; if(pursuit_edge)pursuit_core_normal(a,m,normal);
     const unsigned late_rim=own_pursuit&&crimson&&pursuit_rim_tail.actor==a&&
         pursuit_rim_tail.generation==bind_generation&&pursuit_rim_tail.area==byte(a,AREA);
-    const float late_age=late_rim?world_elapsed-pursuit_rim_tail.born:0.f;
+    const float late_age=late_rim?world_fx_now()-pursuit_rim_tail.born:0.f;
     /* The late beat is a brief taper, never a second full-power beam.
      * Use elapsed seconds so the recovery shape matches at 30 and 60 FPS. */
     unsigned lit_edge=0;
@@ -947,7 +947,7 @@ static void world_fx_tick(void *a)
             ++pursuit_native_probe[7];
             if(band==3){
                 pursuit_rim_tail.actor=a;pursuit_rim_tail.generation=bind_generation;
-                pursuit_rim_tail.area=byte(a,AREA);pursuit_rim_tail.born=world_elapsed;
+                pursuit_rim_tail.area=byte(a,AREA);pursuit_rim_tail.born=world_fx_now();
             }
             if(pursuit_core_blade(a)){
                 if(band==1||band==3){

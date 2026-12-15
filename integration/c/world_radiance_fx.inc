@@ -22,7 +22,7 @@ extern void ml_radiance_screen(unsigned,unsigned,unsigned,unsigned);
 static void world_radiance_birth(void *a,unsigned layer,const float *position,unsigned heading,float pitch)
 {
     WRadianceOverlay *effect=world_radiance_layers+layer;
-    *effect=(WRadianceOverlay){.actor=a,.area=byte(a,AREA),.born=world_elapsed,
+    *effect=(WRadianceOverlay){.actor=a,.area=byte(a,AREA),.born=world_fx_now(),
         .axis={world_sin(heading),pitch,world_sin(heading+16384)}};
     for(unsigned k=0;k<3;++k)effect->position[k]=position[k];
 }
@@ -215,7 +215,7 @@ static void world_radiance_sheath_fx(void *a)
         float spread=(float)((int)(serial*29u%55u)-27);
         float trail=37.f+5.f*(serial%3)+5.f*radiance_pursuit.speed;
         float along=8.f+(float)(serial*19u%25u);
-        spark->born=world_elapsed;
+        spark->born=world_fx_now();
         spark->life=.11f+.023f*(serial%4);
         for(unsigned k=0;k<3;++k)spark->position[k]=blade[12+k]+blade[8+k]*along;
         spark->velocity[0]=spread*forward_z-trail*forward_x;
@@ -232,7 +232,7 @@ static void world_radiance_sheath_project(void *a,unsigned view)
     if(radiance_sheath_fx.actor!=a||radiance_sheath_fx.area!=byte(a,AREA))return;
     for(unsigned i=0;i<RADIANCE_SHEATH_SPARKS&&i<radiance_sheath_fx.next;++i){
         const __typeof__(radiance_sheath_fx.sparks[0]) *spark=radiance_sheath_fx.sparks+i;
-        float age=world_elapsed-spark->born;
+        float age=world_fx_now()-spark->born;
         if(age<0||age>=spark->life)continue;
         float point[3],tail[3];
         float tail_age=age>.022f?age-.022f:0.f;
@@ -283,12 +283,12 @@ static void world_radiance_heat_overlay(void *a,unsigned view)
     unsigned wanted=chase||first||carry;
     if(wanted&&!world_radiance_heat.active){
         world_radiance_heat.active=1;
-        world_radiance_heat.born=world_elapsed;
+        world_radiance_heat.born=world_fx_now();
         world_radiance_heat.gain=0;
         log_event("radiance_heat_start",(u32)(uptr)a,world.slot,(u32)(frame*1000),0);
     }
     if(wanted){
-        float age=world_elapsed-world_radiance_heat.born;
+        float age=world_fx_now()-world_radiance_heat.born;
         /* Brief crest at ignition, settling into weaker convection. */
         float rise=age<.10f?age/.10f:1.f;
         float cool=age<.10f?0.f:age-.10f;
@@ -296,14 +296,14 @@ static void world_radiance_heat_overlay(void *a,unsigned view)
     }
     if(!wanted&&world_radiance_heat.active){
         world_radiance_heat.active=0;
-        world_radiance_heat.released=world_elapsed;
+        world_radiance_heat.released=world_fx_now();
          ++pursuit_heat_receipts[2];pursuit_heat_receipts[3]=world.slot;
          pursuit_heat_receipts[4]=(u32)(frame*1000.f);
         log_event("radiance_heat_release",(u32)(uptr)a,world.slot,(u32)(frame*1000),0);
     }
     float gain=world_radiance_heat.gain;
     if(!wanted){
-        float fade=1.f-(world_elapsed-world_radiance_heat.released)/.14f;
+        float fade=1.f-(world_fx_now()-world_radiance_heat.released)/.14f;
         if(!(fade>0.f))return;
         gain*=fade*fade;
     }
@@ -441,7 +441,7 @@ static void world_parry_smoke_start(void *a,const float *p)
         float d=p[i]-real(a,0x40+4*i);
         if(!(d>-850.f&&d<850.f))return;
     }
-    parry_smoke.actor=a;parry_smoke.area=byte(a,AREA);parry_smoke.born=world_elapsed;
+    parry_smoke.actor=a;parry_smoke.area=byte(a,AREA);parry_smoke.born=world_fx_now();
     parry_smoke.live=1;parry_smoke.heading=u16(a,HEADING);
     for(unsigned i=0;i<3;++i)parry_smoke.p[i]=p[i];
     ++parry_smoke_receipts[0];
@@ -449,7 +449,7 @@ static void world_parry_smoke_start(void *a,const float *p)
 static void world_parry_smoke_draw(void *a,unsigned view)
 {
     if(!parry_smoke.live)return;
-    float age=world_elapsed-parry_smoke.born;
+    float age=world_fx_now()-parry_smoke.born;
     if(parry_smoke.actor!=a||parry_smoke.area!=byte(a,AREA)||age<0||age>=.425f){
         parry_smoke.live=0;return;
     }
@@ -482,12 +482,12 @@ static void world_pursuit_emit(void *a,const float *p,unsigned kind)
     }
     if(kind==1){
         for(unsigned k=0;k<3;++k)world_pursuit_embers.contact[k]=p[k];
-        world_pursuit_embers.contact_born=world_elapsed;world_pursuit_embers.contact_live=1;
-        world_pursuit_embers.surge=1;world_pursuit_embers.surge_beat=world_elapsed+.065f;
+        world_pursuit_embers.contact_born=world_fx_now();world_pursuit_embers.contact_live=1;
+        world_pursuit_embers.surge=1;world_pursuit_embers.surge_beat=world_fx_now()+.065f;
     }
     if(kind==3){
         for(unsigned k=0;k<3;++k)world_pursuit_embers.parry[k]=p[k];
-        world_pursuit_embers.parry_born=world_elapsed;world_pursuit_embers.parry_live=1;
+        world_pursuit_embers.parry_born=world_fx_now();world_pursuit_embers.parry_live=1;
         world_pursuit_embers.parry_heading=u16(a,HEADING)+16384u;
     }
     static const unsigned count[7]={4,PURSUIT_CONTACT_STRANDS,11,11,8,5,4};
@@ -505,13 +505,13 @@ static void world_pursuit_emit(void *a,const float *p,unsigned kind)
         __typeof__(world_pursuit_embers.slot[0]) *s=world_pursuit_embers.slot+serial%24;
         if(kind==1){
             for(unsigned k=0;k<3;++k)s->p[k]=p[k];
-            s->born=world_elapsed;s->life=pursuit_contact_life;s->kind=1;s->strand=j;
+            s->born=world_fx_now();s->life=pursuit_contact_life;s->kind=1;s->strand=j;
             continue;
         }
         if(kind==4){
             /* Finite local offsets. Keep the original Base-attached lifetime
              * rather than leaving a radial ring at the launch position. */
-            *s=(__typeof__(*s)){.v={(float)j,0,0},.born=world_elapsed,.life=.62f,.kind=4};
+            *s=(__typeof__(*s)){.v={(float)j,0,0},.born=world_fx_now(),.life=.62f,.kind=4};
             continue;
         }
         unsigned angle=(kind==3||kind==6)?heading+j*65536u/n:heading+16384u+(j*28167u/n)-14083u;
@@ -526,7 +526,7 @@ static void world_pursuit_emit(void *a,const float *p,unsigned kind)
         s->v[1]=lift[kind]+(serial%5)*21.f;
         s->v[2]=velocity*world_sin(angle+16384);
                 static const float lifetime[7]={.36f,.235f,.46f,.25f,.26f,.24f,.17f};
-        s->born=world_elapsed;s->life=lifetime[kind]+.025f*(serial%3);s->kind=kind;
+        s->born=world_fx_now();s->life=lifetime[kind]+.025f*(serial%3);s->kind=kind;
         if(kind==3){
             // Independent spark and non-emissive fragment layers. Same
             // anchor, different gravity, speed, silhouettes and decay.
@@ -559,7 +559,7 @@ static void world_pursuit_lens_hit(void *a,const float *p,unsigned kind)
         if(!(d>-850.f&&d<850.f))return;
     }
     pursuit_lens.actor=a;pursuit_lens.area=byte(a,AREA);
-    pursuit_lens.born=world_elapsed;pursuit_lens.live=1;pursuit_lens.kind=kind;
+    pursuit_lens.born=world_fx_now();pursuit_lens.live=1;pursuit_lens.kind=kind;
     pursuit_lens.attack=world_attack_id;pursuit_lens.slot=world.slot;
     for(unsigned k=0;k<3;++k)pursuit_lens.p[k]=p[k];
 }
@@ -604,7 +604,7 @@ static void world_pursuit_lens_draw(void *a,unsigned view)
     /* Keep the existing first-hit and parry presentations. The second
      * swing uses native blade geometry and has no screen-lens fallback. */
     if(!pursuit_lens.live)return;
-    float age=world_elapsed-pursuit_lens.born;
+    float age=world_fx_now()-pursuit_lens.born;
     unsigned kind=pursuit_lens.kind;
     if(pursuit_lens.actor!=a||pursuit_lens.area!=byte(a,AREA)||
        !(age>=0&&age<(kind==2?.184f:.21f))){
@@ -632,7 +632,7 @@ static void world_pursuit_embers_draw(void *a,unsigned view)
 {
     if(!ml_radiance_embers_ready())return;
     world_pursuit_owner(a);
-    float t=world_elapsed,frame=real(a,FRAME);
+    float t=world_fx_now(),frame=real(a,FRAME);
     unsigned pursuit=ascendance_owner(a)&&radiance_pursuit.independent&&world_bound&&
         world.actor==(u32)(uptr)a&&u16(a,STATE)==16&&u16(a,MOTION)==0x500+world.slot;
     unsigned chase=pursuit&&ascendance.radiance==RADIANCE_CHASE&&!radiance_pursuit.brake_cancel&&
@@ -833,7 +833,7 @@ static void trace_return19(void *a,unsigned view){
         for(unsigned k=0;k<3;++k)dot+=root[j*4+k]*delta[k];
         pursuit_return19[4+j]=return19_float(dot);
     }
-    pursuit_return19[7]=return19_float(world_elapsed-pursuit_finisher.birth);
+    pursuit_return19[7]=return19_float(world_fx_now()-pursuit_finisher.birth);
     pursuit_return19[8]=pursuit_recovery_confirmed(a);
     pursuit_return19[9]=u16(a,HEADING);
     pursuit_return19[10]=world_radiance_project(m+12,view,1);
@@ -849,12 +849,12 @@ static void pursuit_blade_heat(void *a,unsigned view,const void *camera)
     static struct { void *actor; unsigned area,gen,weapon; float time; } step;
     unsigned slot=u16(a,MOTION)-0x500u;
     unsigned approved=pursuit_recovery_confirmed(a);
-    float linger=world_elapsed-step.time;
+    float linger=world_fx_now()-step.time;
     float pose=real(a,FRAME);
     if(approved){
         if(pose>=41.f&&pose<46.f){
             step.actor=a;step.area=byte(a,AREA);step.gen=bind_generation;
-            step.weapon=word(a,0x23a0);step.time=world_elapsed;
+            step.weapon=word(a,0x23a0);step.time=world_fx_now();
         }else step.actor=0;
     }else if(step.actor!=a||step.area!=byte(a,AREA)||step.weapon!=word(a,0x23a0)||
              (slot!=1&&slot!=4)||!(byte(a,DRAWN)&1)||
@@ -863,7 +863,7 @@ static void pursuit_blade_heat(void *a,unsigned view,const void *camera)
         step.actor=0;
         return;
     }
-    float age=world_elapsed-fx->birth;
+    float age=world_fx_now()-fx->birth;
     // The contact heading, unlike the spinning follow-through, indicates
     // which side was facing the target. Never hold a pointer to the target.
     static struct {void *actor;unsigned gen,heading;float birth;} facing;
@@ -985,7 +985,7 @@ static void pursuit_blade_heat(void *a,unsigned view,const void *camera)
 static void pursuit_gold_sparks(void *actor,unsigned view,const PursuitContactFx *fx,unsigned first)
 {
     if(!fx->waves)return;
-    float age=world_elapsed-fx->birth;
+    float age=world_fx_now()-fx->birth;
     // Latch the confirmed world contact. The recovery pose can start
     // before the last grains have faded. Only an already active second
     // shower may decay outside its animation. Never restart the flash.
@@ -1818,10 +1818,10 @@ static void radiance23_project(void *a,unsigned view)
     // GU F70 and F73.33 are consecutive updates. Do not repeat the
     // crest on a walk/stop rebind, or synthesize it on a short release.
     if(hold&&f>=(mobile92?56.f:69.9f)&&f<(mobile92?71.f:83.f)&&glow23.stage==1){
-        glow23.stage=2;glow23.lit=world_elapsed;radiance23_trace[2]=fm;
+        glow23.stage=2;glow23.lit=world_fx_now();radiance23_trace[2]=fm;
     }
     if((cut||f>=(mobile92?63.f:73.1f))&&glow23.stage<3){
-        if(glow23.stage!=2)glow23.lit=world_elapsed;
+        if(glow23.stage!=2)glow23.lit=world_fx_now();
         glow23.stage=3;radiance23_trace[3]=fm+1;radiance23_trace[4]=cut?2:1;
     }
     if(cut&&glow23.release!=radiance_flash_id){
@@ -1829,7 +1829,7 @@ static void radiance23_project(void *a,unsigned view)
         radiance23_trace[16]=radiance_flash_id;
     }
     unsigned phase=hold?glow23.stage:(f<8.f?4:5);
-    float age=world_elapsed-glow23.lit;
+    float age=world_fx_now()-glow23.lit;
     unsigned flare=glow23.stage>=2&&age>=0.f&&age<.255f?(unsigned)(255.f-age*1000.f):0;
     // Store physical endpoints across the cut. Reproject the previous
     // pose with this frame's view instead of carrying an old screen XY.
@@ -1843,7 +1843,7 @@ static void radiance23_project(void *a,unsigned view)
     unsigned start=world_radiance_project(root,view,1),end=world_radiance_project(edge,view,1);
     unsigned mid=world_radiance_project(middle,view,1);
     if(!start||!end||!mid){++radiance23_trace[11];return;}
-    unsigned clock=(unsigned)(world_elapsed*60.f)&65535u;
+    unsigned clock=(unsigned)(world_fx_now()*60.f)&65535u;
     unsigned mask=(phase<<12)|((fm/10u)&4095u);
     if(phase==5&&glow23.last_valid==2&&f<=15.f){
         unsigned p=world_radiance_project(glow23.prev_near,view,1);
@@ -1867,11 +1867,24 @@ static void radiance23_project(void *a,unsigned view)
 #endif
 #if ML_WORLD_PRESENTATION && ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
 #include "blade33.inc"
+/* The native knockdown state can bypass world_follow_tick for seconds.
+ * Count only missing simulation steps for this particle. Neither gameplay
+ * time nor hit deduplication should advance from a camera callback. */
+static float spark35_age(Spark35 *s,unsigned state,float step,unsigned sample,float now){
+    if(sample!=s->last_sample){
+        if(state==64&&now==s->last_clock&&step>0.f&&step<30.f)
+            s->hurt_time+=step/60.f;
+        s->last_sample=sample;
+    }
+    s->last_clock=now;
+    return (now-s->born)+s->hurt_time;
+}
+
 static void project35(void *a,unsigned view){
     for(unsigned j=0;j<8;++j){
         Spark35 *s=impacts35+j;
         if(!s->owner)continue;
-        float dt=world_elapsed-s->born;
+        float dt=spark35_age(s,u16(a,STATE),real(a,0x1c),sample_sequence,world_elapsed);
         if(s->owner!=(u32)(uptr)a||s->area!=byte(a,AREA)||!(dt>=0.f&&dt<(s->src==440?(s->held115?.54f:1.04f):s->src==452?.56f:(s->src==450||s->src==451)?.41f:(s->src==4||s->src==1000)?.15f:.30f))){
             s->owner=0;continue;
         }
@@ -1921,7 +1934,7 @@ static void world_radiance_overlay(void *a,void *camera)
         world_radiance_sheath_project(a,(unsigned)view);
     for(unsigned layer=0;layer<RADIANCE_OVERLAY_COUNT;++layer){
         WRadianceOverlay *effect=world_radiance_layers+layer;
-        float age=world_elapsed-effect->born;
+        float age=world_fx_now()-effect->born;
         if(effect->actor!=a||effect->area!=byte(a,AREA)||age<0||age>=lifetime[layer]){
             effect->actor=0;
             continue;

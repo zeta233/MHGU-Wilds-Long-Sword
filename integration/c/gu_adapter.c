@@ -328,6 +328,9 @@ static unsigned attachment_clip_pose(u32 motion,float frame,u32 role,float *out,
 static void attachment_multiply(const float *a,const float *b,float *out);
 static void attachment_rotate(const float *q,const float *v,float *out);
 static float att_sqrt(float);
+#if ML_ASCENDANCE_PROTOTYPE
+static void guide310(void *a,float *pose,unsigned joint,float frame);
+#endif
 static unsigned attachment_pose(void *a,u32 role,float *out,u32 *joint,u32 *closed)
 {
     u32 motion=u16(a,MOTION);float frame=real(a,FRAME);
@@ -388,6 +391,10 @@ static unsigned attachment_pose(void *a,u32 role,float *out,u32 *joint,u32 *clos
         out[3]=out[11]=0;out[8]=out[9]=out[10]=1;
         *joint=role==9?12:8;
         *closed=role==9&&((index==4&&frame>=18)||(seat&&frame>=58));
+        /* Resolve both the visible sheath and the seated blade from the
+         * same wrist pair, including the six frames of socket handoff. */
+        if((motion==0x500+41 && frame>=20.f) || (rest && frame>=80.f && frame<99.f))
+            guide310(a,out,*joint,frame);
         return 1;
     }
     if(motion==0x500+RADIANCE_WALK_SLOT){
@@ -786,6 +793,7 @@ static float world_sin(unsigned angle);
 static float enhanced_sheathe_ease(float,float,float);
 static unsigned fx95_release(void);
 static void flash238(void *,float *,u32,float);
+static volatile float hands310[8];
 static volatile float palm238[6],stride253[12];
 static const float sway253[][4]={
 {0.00000000f,0.00000000f,0.00000000f,1.00000000f},
@@ -1174,6 +1182,207 @@ static float center238(void *a,float *pose,u32 joint,float weight,float limit){
     if(r>limit)weight*=limit/r;
     for(int j=0;j<3;j++)pose[j]+=weight*p[j];
     return r;
+}
+static const float turn309[][3]={
+{-0.981806811f,0.098506384f,-0.162332616f},
+{-0.895687329f,0.244874841f,-0.371187986f},
+{-0.731924018f,0.455131299f,-0.507092430f},
+{-0.410116650f,0.637670227f,-0.652059058f},
+{-0.033152742f,0.772646711f,-0.633969996f},
+{0.334452758f,0.773039059f,-0.539028725f}};
+static const float join309[][3]={
+{-0.160130402f,-0.097541059f,-0.982264728f},
+{0.737989915f,-0.139014041f,-0.660337778f},
+{0.994982517f,-0.062679427f,0.077981282f},
+{0.564280573f,0.151113318f,0.811635510f},
+{-0.150266771f,0.318228334f,0.936029180f},
+{-0.547458455f,0.488966619f,0.679117725f},
+{-0.758706467f,0.560624035f,0.331760741f}};
+static const float seat309[][3]={
+{-0.845750800f,0.480505664f,-0.231991145f},
+{-0.800114466f,0.439634523f,-0.408091078f},
+{-0.725133626f,0.394233002f,-0.564589732f},
+{-0.632377964f,0.342929844f,-0.694620208f},
+{-0.531849363f,0.286027419f,-0.797072500f},
+{-0.406889851f,0.214835619f,-0.887854890f},
+{-0.249450559f,0.133068042f,-0.959201394f},
+{-0.072278633f,0.047559033f,-0.996249937f},
+{0.111676308f,-0.040218650f,-0.992930442f},
+{0.289479402f,-0.121750856f,-0.949409503f},
+{0.446631066f,-0.193641687f,-0.873512214f},
+{0.583938437f,-0.259278211f,-0.769279345f},
+{0.694582402f,-0.305756759f,-0.651205107f},
+{0.777024533f,-0.340449161f,-0.529459388f},
+{0.833947291f,-0.374350468f,-0.405454859f},
+{0.877138576f,-0.398112762f,-0.268578008f},
+{0.902867544f,-0.410950648f,-0.126292367f},
+{0.909269232f,-0.415884663f,0.016413723f},
+{0.897772309f,-0.413213578f,0.152510390f},
+{0.872608341f,-0.403400643f,0.275359046f},
+{0.842271994f,-0.386809325f,0.375441652f}
+};
+static const float finish309[2][28][3]={
+{
+{0.21493957f,0.18785500f,0.95839005f},
+{0.24161050f,0.27640664f,0.93017404f},
+{0.30897062f,0.41077802f,0.85778702f},
+{0.29247009f,0.44745217f,0.84513183f},
+{0.24956413f,0.50990733f,0.82323281f},
+{0.22792630f,0.51732891f,0.82487599f},
+{0.21835322f,0.50151836f,0.83713870f},
+{0.20900074f,0.48987076f,0.84637186f},
+{0.20126924f,0.48416836f,0.85151142f},
+{0.19431045f,0.48479331f,0.85277130f},
+{0.19093905f,0.48732352f,0.85209041f},
+{0.18768173f,0.48712100f,0.85292948f},
+{0.18675399f,0.48694500f,0.85323356f},
+{0.18593091f,0.48602384f,0.85393824f},
+{0.18454578f,0.48581552f,0.85435715f},
+{0.18212424f,0.48501306f,0.85533215f},
+{0.18124758f,0.48433915f,0.85590006f},
+{0.17675238f,0.48118852f,0.85861296f},
+{0.17383351f,0.48258054f,0.85842759f},
+{0.17063234f,0.48032690f,0.86033173f},
+{0.16719168f,0.47786075f,0.86237813f},
+{0.16620243f,0.47592209f,0.86364050f},
+{0.15760071f,0.47607355f,0.86516819f},
+{0.15324324f,0.47173328f,0.86832265f},
+{0.14393381f,0.46604505f,0.87297484f},
+{0.13830689f,0.46345478f,0.87526046f},
+{0.12432653f,0.46468425f,0.87670489f},
+{0.11101579f,0.46578149f,0.87790836f}},
+{
+{0.29235593f,0.44740099f,0.84519842f},
+{0.24428450f,0.51534665f,0.82142736f},
+{0.22673678f,0.51147603f,0.82884420f},
+{0.21358448f,0.49601770f,0.84163419f},
+{0.20384866f,0.48625312f,0.84970796f},
+{0.19741699f,0.48486949f,0.85201415f},
+{0.19021917f,0.48574032f,0.85315474f},
+{0.18811542f,0.48714111f,0.85282245f},
+{0.18500475f,0.48642882f,0.85390880f},
+{0.18341823f,0.48505003f,0.85503463f},
+{0.17769984f,0.48179241f,0.85807858f},
+{0.17338287f,0.48267169f,0.85846749f},
+{0.16973454f,0.48021502f,0.86057174f},
+{0.16645214f,0.47757271f,0.86268070f},
+{0.16378872f,0.47725693f,0.86336497f},
+{0.15651560f,0.47578091f,0.86552608f},
+{0.15391639f,0.47379274f,0.86708142f},
+{0.14929328f,0.46786030f,0.87110175f},
+{0.13898288f,0.46231943f,0.87575367f},
+{0.12240886f,0.46414280f,0.87726138f},
+{0.10450593f,0.46818083f,0.87743104f},
+{0.08716134f,0.47964075f,0.87312522f},
+{0.05923599f,0.49782148f,0.86525422f},
+{0.02190718f,0.52730366f,0.84939445f},
+{-0.02802326f,0.56721155f,0.82309523f},
+{-0.07656475f,0.61270972f,0.78659051f},
+{-0.14903924f,0.65078091f,0.74449413f},
+{-0.23059416f,0.66862823f,0.70693891f}}};
+static const float stop309[21][3]={
+{-0.29506681f,-0.37542501f,-0.87863055f},
+{-0.28978104f,-0.37746680f,-0.87951450f},
+{-0.28733769f,-0.37392423f,-0.88182635f},
+{-0.28176927f,-0.37144837f,-0.88466501f},
+{-0.27248870f,-0.36418084f,-0.89057410f},
+{-0.25947574f,-0.35567506f,-0.89786836f},
+{-0.24184126f,-0.34898159f,-0.90538647f},
+{-0.22255856f,-0.33992161f,-0.91374011f},
+{-0.20202449f,-0.33164459f,-0.92151938f},
+{-0.17915809f,-0.32134826f,-0.92985895f},
+{-0.15469050f,-0.30976849f,-0.93814409f},
+{-0.12860659f,-0.29544626f,-0.94666354f},
+{-0.10272938f,-0.28427911f,-0.95322194f},
+{-0.07664136f,-0.26732196f,-0.96055456f},
+{-0.04989096f,-0.25621393f,-0.96533171f},
+{-0.02161230f,-0.24618127f,-0.96898281f},
+{0.00419667f,-0.23767264f,-0.97133625f},
+{0.03257042f,-0.22739922f,-0.97325678f},
+{0.05960880f,-0.21926971f,-0.97384166f},
+{0.06957530f,-0.21482349f,-0.97417152f},
+{0.06957530f,-0.21482349f,-0.97417152f}};
+
+static unsigned release309(void);
+static unsigned arrival309(void);
+static unsigned finish_musou309(unsigned slot);
+/* Follow the cut axis without changing wrist roll. Rotate the offset around
+   the right palm as well, so a curved hilt does not orbit the fingers. */
+static void align309(void *a,float *pose,const float (*curve)[3],unsigned last,float t,float weight)
+{
+    if(!(weight>0.f && t>=0.f))return;
+    if(t>last)t=(float)last;
+    unsigned lo=(unsigned)t,hi=lo<last?lo+1:lo;
+    float dir[3],r=0;
+    for(unsigned k=0;k<3;k++){
+        dir[k]=curve[lo][k]+(t-lo)*(curve[hi][k]-curve[lo][k]);
+        r+=dir[k]*dir[k];
+    }
+    if(!(r>.01f))return;
+    r=att_sqrt(r);
+    for(unsigned k=0;k<3;k++)dir[k]/=r;
+    const float *parent=((const float *(*)(void *,u32))(*(uptr **)a)[0x54/4])(a,12);
+    const float identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    float rel[7],local[4],want[3],axis[3]={0,0,1},v[3];
+    if(!parent||!attachment_relative_pose(parent,identity,rel))return;
+    unsigned half=u16(a,HEADING)>>1;
+    float yaw[4]={0,world_sin(half),0,world_sin(half+16384)};
+    attachment_multiply(rel+3,yaw,local);
+    attachment_rotate(local,dir,want);
+    attachment_rotate(pose+4,axis,v);
+    float step[4]={v[1]*want[2]-v[2]*want[1],v[2]*want[0]-v[0]*want[2],
+                   v[0]*want[1]-v[1]*want[0],1.f+v[0]*want[0]+v[1]*want[1]+v[2]*want[2]};
+    if(!(step[3]>.01f))return;
+    float inv=weight/att_sqrt(2.f*step[3]);
+    r=0;
+    for(unsigned k=0;k<4;k++){
+        step[k]=step[k]*inv+(k==3?1.f-weight:0.f);
+        r+=step[k]*step[k];
+    }
+    if(!(r>.01f))return;
+    r=att_sqrt(r);
+    for(unsigned k=0;k<4;k++)step[k]/=r;
+    float palm[3]={-5.790964f,-2.860127f,-.117639f},before[3],after[3],out[4];
+    for(unsigned k=0;k<3;k++)before[k]=pose[k]-palm[k];
+    attachment_rotate(step,before,after);
+    attachment_multiply(step,pose+4,out);
+    for(unsigned k=0;k<3;k++)pose[k]=palm[k]+after[k];
+    for(unsigned k=0;k<4;k++)pose[4+k]=out[k];
+}
+/* Musou insertion: use the line through the two current hands.
+ * Continue through the socket handoff and release during the rest pose. */
+static void guide310(void *a,float *pose,unsigned joint,float frame)
+{
+    float w=enhanced_sheathe_ease(frame,17.f,20.f)*(1.f-enhanced_sheathe_ease(frame,90.f,99.f));
+    if(!(w>0.f))return;
+    const float *(*matrix)(void *,u32)=(const float *(*)(void *,u32))(*(uptr **)a)[0x54/4];
+    int left=joint==8;
+    float rel[7],other[3],dir[3],v[3],z[3]={0,0,1};
+    float palm[3]={left?5.790964f:-5.790964f,-2.860127f,-.117639f};
+    float opposite[3]={-palm[0],palm[1],palm[2]};
+    if(!attachment_relative_pose(matrix(a,joint),matrix(a,left?12:8),rel))return;
+    attachment_rotate(rel+3,opposite,other);
+    float len=0.f;
+    for(unsigned i=0;i<3;i++){
+        dir[i]=(left?-1.f:1.f)*(rel[i]+other[i]-palm[i]);
+        len+=dir[i]*dir[i];
+    }
+    if(!(len>2500.f&&len<19600.f))return;
+    len=att_sqrt(len);
+    attachment_rotate(pose+4,z,v);
+    float d=0.f;
+    for(unsigned i=0;i<3;i++){dir[i]/=len;d+=dir[i]*v[i];}
+    if(!(d>.85f))return;
+    float step[4]={v[1]*dir[2]-v[2]*dir[1],v[2]*dir[0]-v[0]*dir[2],v[0]*dir[1]-v[1]*dir[0],1.f+d};
+    float inv=w/att_sqrt(2.f*(1.f+d)),sum=0.f,q[4],before[3],after[3];
+    for(unsigned i=0;i<4;i++){step[i]=step[i]*inv+(i==3?1.f-w:0.f);sum+=step[i]*step[i];}
+    sum=att_sqrt(sum);
+    for(unsigned i=0;i<4;i++)step[i]/=sum;
+    for(unsigned i=0;i<3;i++)before[i]=pose[i]-palm[i];
+    attachment_rotate(step,before,after);
+    attachment_multiply(step,pose+4,q);
+    for(unsigned i=0;i<3;i++)pose[i]=palm[i]+after[i];
+    for(unsigned i=0;i<4;i++)pose[i+4]=q[i];
 }
 static float clock244(void);
 static unsigned contact243(void);
@@ -2496,7 +2705,7 @@ static unsigned equipment_handoff_pose(void *a,void *object,unsigned ix,unsigned
         /* A start transform frozen in the incoming wrist's space sweeps
          * the scabbard across the torso. Rebase the last displayed pose
          * on the current socket and consume the remaining interval. */
-        float end=bridge->first_frame+(motion==0x500+41?50.f:10.f);
+        float end=bridge->first_frame+(motion==0x500+41?18.f:10.f);
         if(frame>=end||!equipment_joint_pose(a,object,target,bridge->start))t=1.f;
         else if(changed||frame<=previous_frame)t=0.f;
         else {
@@ -2513,11 +2722,11 @@ static unsigned equipment_handoff_pose(void *a,void *object,unsigned ix,unsigned
         *joint=target;*closed=word(object,0x13d4)==2;
     }
     /* Keep the mouth close to the wrist but do not inherit its full
-     * roll during the return spin. Settle before the insertion at F52. */
+     * roll during the return spin. Match the two-hand pose when the hand picks up the scabbard at F18. */
     float turn=t;
     if(moving_socket&&motion==0x500+41){
         float dt=changed?0.f:frame-previous_frame;
-        float release=(frame-30.f)/14.f;
+        float release=(frame-7.f)/11.f;
         if(release<0.f)release=0.f;
         if(release>1.f)release=1.f;
         release=release*release*(3.f-2.f*release);
@@ -3440,41 +3649,40 @@ apply_attachment:
             }
         }else stop248.actor=0;
     }
+    if(role==9&&joint==12){
+        float f=real(a,FRAME);
+        if(motion==0x500+RADIANCE_FLASH_SLOT&&f>13.f&&f<47.f){
+            unsigned id=release309();
+            if(id==12||id==15){
+                float w=enhanced_sheathe_ease(f,13.f,16.5f)*(1.f-enhanced_sheathe_ease(f,37.f,47.f));
+                align309(a,pose,finish309[id==15],27,f-13.f,w);
+            }
+        }else if(motion==0x500+40&&finish_musou309(40)&&f>=0.f&&f<5.f){
+            /* The native blend can put the blade on the opposite side at entry. */
+            align309(a,pose,turn309,5,f,1.f-enhanced_sheathe_ease(f,3.f,5.f));
+        }else if(motion==0x500+40&&(finish_musou309(40)||finish_musou309(41))&&f>28.f&&f<=34.1f){
+            align309(a,pose,join309,6,f-28.f,enhanced_sheathe_ease(f,28.f,30.f));
+        }else if(motion==0x500+41&&finish_musou309(41)&&f>=0.f&&f<20.f){
+            align309(a,pose,seat309,20,f,1.f-enhanced_sheathe_ease(f,18.f,20.f));
+        }else if(motion==0x500+PURSUIT_BRAKE_SLOT&&f>=21.f&&arrival309()){
+            align309(a,pose,stop309,20,f-21.f,enhanced_sheathe_ease(f,21.f,25.f));
+        }
+    }
+    if((motion==0x500+41||motion==0x500+32) && (role==9||role==10)){
+        unsigned left=role==10;
+        if(joint==(left?8:12)&&real(a,FRAME)<20.f&&finish_musou309(41))guide310(a,pose,joint,real(a,FRAME));
+        const float *hand=((const float *(*)(void *,u32))(*(uptr **)a)[0x54/4])(a,left?8:12);
+        if(hand){
+            for(unsigned i=0;i<3;i++)hands310[4*left+i]=hand[12+i]+(left?5.790964f:-5.790964f)*hand[i]-2.860127f*hand[4+i]-.117639f*hand[8+i];
+            hands310[4*left+3]=real(a,FRAME);
+        }
+    }
     if(role==9&&holds235(a)){
         float f=real(a,FRAME);
         if(f>=36.f&&f<=90.f){
             float w=enhanced_sheathe_ease(f,36,40)*(1-enhanced_sheathe_ease(f,57,64));
             palm238[0]=f;palm238[1]=center238(a,pose,joint,w,32.f);
             palm238[2]=center238(a,pose,joint,0,32.f);palm238[3]=joint;palm238[4]=motion-0x500;palm238[5]=sample_sequence;
-        }
-    }
-#endif
-#if ML_WORLD_COMBAT && ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE
-    /* Active Radiance only. Reverse the seated pair around the hand span,
-       retaining the axial grip offset and returning before flash contact. */
-    if(role==9||role==10){
-        float f=real(a,FRAME),w=0;
-        if(motion==0x500+230&&holds235(a)==13)
-            w=enhanced_sheathe_ease(f,42.f,56.f);
-        else if(motion==0x500+93&&last238.actor==a&&last238.id==13&&last238.area==byte(a,AREA)&&
-                sample_sequence-last238.stamp<=65u&&f<6.f)
-            w=1.f-enhanced_sheathe_ease(f,0.f,6.f);
-        if(w>0.f){
-            const float *(*matrix)(void *,u32)=(const float *(*)(void *,u32))(*(uptr **)a)[0x54/4];
-            float l[7],r[7];
-            if(attachment_relative_pose(matrix(a,joint),matrix(a,8),l)&&
-               attachment_relative_pose(matrix(a,joint),matrix(a,12),r)){
-                float left[]={5.79f,-2.86f,-.12f},right[]={-5.79f,-2.86f,-.12f};
-                float lp[3],rp[3],axis[3]={0,0,1},v[3],u[3],step[4],q[4],d=0;
-                attachment_rotate(l+3,left,lp);attachment_rotate(r+3,right,rp);
-                attachment_rotate(pose+4,axis,v);
-                for(unsigned k=0;k<3;k++)d+=(.5f*(l[k]+lp[k]+r[k]+rp[k])-pose[k])*v[k];
-                unsigned ang=(unsigned)(16384.f*w);
-                step[0]=step[2]=0;step[1]=world_sin(ang);step[3]=world_sin(ang+16384);
-                attachment_multiply(pose+4,step,q);attachment_rotate(q,axis,u);
-                for(unsigned k=0;k<3;k++)pose[k]+=d*(v[k]-u[k]);
-                for(unsigned k=0;k<4;k++)pose[4+k]=q[k];
-            }
         }
     }
 #endif
@@ -3733,6 +3941,17 @@ static void basic_resume171(void *a){
  ++bind_generation;
 }
 #include "world_adapter.inc"
+#if ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE
+static unsigned release309(void){
+    return world.slot==RADIANCE_FLASH_SLOT&&!ascendance.valor_flash ? flash22_active() : 0;
+}
+static unsigned finish_musou309(unsigned slot){
+    return world.slot==slot&&((slot==40&&musou.phase==MUSOU_CUT)||(slot==41&&musou.phase==MUSOU_SEAT));
+}
+static unsigned arrival309(void){
+    return world.slot==PURSUIT_BRAKE_SLOT&&!radiance_pursuit.brake_cancel;
+}
+#endif
 #endif
 static u32 request_hook(void *a,u32 state,u32 action,u32 flags)
 {

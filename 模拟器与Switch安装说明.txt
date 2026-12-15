@@ -1,4 +1,4 @@
-﻿FX304 · Eden / Ryujinx / Switch Atmosphère
+﻿FX311 · Eden / Ryujinx / Switch Atmosphère
 适用于 MHGU 1.4.0，Title ID 0100770008DD8000。需自备可用的 MHGU Forge 前置，沿用仓库的 1.5.1 环境。先关闭游戏，备份旧模组并移出冲突的太刀文件。
 Eden 或 Ryujinx 请打开 GU 模组目录，将 Wilds-LS-World 整个文件夹放入并启用。
 Switch 请先备份 atmosphere/contents/0100770008DD8000，将压缩包里的 atmosphere 合并至 SD 卡根目录，保留 Forge 前置。

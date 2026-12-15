@@ -1,44 +1,44 @@
 # 荒野太刀 · 凌越扩展 · MHGU Recomp
 
-[下载 FX304 四平台版](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/tag/v0.353-FX304)
+[下载 FX311 四平台版](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/tag/v0.353-FX311)
 
-## 凌越太刀 FX304
+## 凌越太刀 FX311
 
 ### 下载
 
-按平台下载一个完整包。想互换 R 和 ZR 的玩家再装同一行的可选补丁，补丁内附恢复默认键位的文件。
+首次安装或从旧版升级，请按平台下载一个完整包。需要互换 R 和 ZR 时，再装同一行的可选补丁。补丁内含恢复默认键位的文件。GitHub 自动生成的源码压缩包仅供开发使用。
 
 | 平台 | 默认键位 | 可选补丁 |
 |---|---|---|
-| Windows Recomp 0.21.7 | [完整包](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX304/MHGU-Wilds-Long-Sword-v0.353-FX304-Windows-Recomp.zip) | [R／ZR 互换](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX304/MHGU-Wilds-Long-Sword-v0.353-FX304-Windows-Recomp-R-ZR-Swap.zip) |
-| Android Recomp | [完整包](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX304/MHGU-Wilds-Long-Sword-v0.353-FX304-Android-Recomp.zip) | [R／ZR 互换](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX304/MHGU-Wilds-Long-Sword-v0.353-FX304-Android-Recomp-R-ZR-Swap.zip) |
-| Eden / Ryujinx | [完整包](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX304/MHGU-Wilds-Long-Sword-v0.353-FX304-Eden.zip) | [R／ZR 互换](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX304/MHGU-Wilds-Long-Sword-v0.353-FX304-Eden-R-ZR-Swap.zip) |
-| Switch Atmosphère | [完整包](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX304/MHGU-Wilds-Long-Sword-v0.353-FX304-Switch-Atmosphere.zip) | [R／ZR 互换](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX304/MHGU-Wilds-Long-Sword-v0.353-FX304-Switch-Atmosphere-R-ZR-Swap.zip) |
+| Windows Recomp 0.21.7 | [完整包](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX311/MHGU-Wilds-Long-Sword-v0.353-FX311-Windows-Recomp.zip) | [R／ZR 互换](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX311/MHGU-Wilds-Long-Sword-v0.353-FX311-Windows-Recomp-R-ZR-Swap.zip) |
+| Android Recomp | [完整包](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX311/MHGU-Wilds-Long-Sword-v0.353-FX311-Android-Recomp.zip) | [R／ZR 互换](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX311/MHGU-Wilds-Long-Sword-v0.353-FX311-Android-Recomp-R-ZR-Swap.zip) |
+| Eden / Ryujinx | [完整包](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX311/MHGU-Wilds-Long-Sword-v0.353-FX311-Eden.zip) | [R／ZR 互换](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX311/MHGU-Wilds-Long-Sword-v0.353-FX311-Eden-R-ZR-Swap.zip) |
+| Switch Atmosphère | [完整包](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX311/MHGU-Wilds-Long-Sword-v0.353-FX311-Switch-Atmosphere.zip) | [R／ZR 互换](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/download/v0.353-FX311/MHGU-Wilds-Long-Sword-v0.353-FX311-Switch-Atmosphere-R-ZR-Swap.zip) |
 
-### 相比 FX294c 的变化
+### 相比 FX304 的变化
 
-- 修复追击起步转跑、长距离跑动循环时漏走一步的问题。保留接近目标时的制动。
-- 追击逆袈裟斩首刀命中进入二刀后，在二刀收招时重新按键。公会风格红刃 X 接赤刃斩Ⅰ，A 接上捞斩，R＋X 接气刃突刺，R＋B 接特殊纳刀或增幅纳刀。增幅期间单按 R 仍接无双连斩。
-- 调整刀光与伤口表现，修正奇怪龙头部伤口不显示的问题。Windows 专用效果增加不规则红光、破损边缘和破伤残痕，并收紧轮廓外的溢光。其他平台使用兼容绘制，画面有差异。
+- 修复攻击命中后又被击飞时，黄色火星可能停在屏幕上的问题，并调整相杀、追击和破伤特效的消退。
+- 修正增幅纳刀【光芒】合鞘和接一闪时的刀尖方向，调整普通抵消斩与一闪收势、追击制动时的握刀姿态。
+- 调整无双连斩冲出、回斩和回纳时的身体与双臂轨迹，让刀身沿鞘口收回，并修正合鞘后接待机时的转角。
 
 ### 安装与回退
 
-关闭游戏，备份旧模组、配置和存档。先移出冲突的旧文件，再按包内说明安装。源码压缩包仅供开发使用。
+关掉游戏，备份旧模组、配置和存档。移出旧版及冲突的太刀模组，按包内说明安装。动作档、插件与按键补丁请配套使用。
 
-- Windows x64 请用独立的 Recomp 0.21.7 副本和独立存档。完整包已含配套宿主和 Forge。解压后先运行 `Start-Lingyue.cmd --check`，通过后再双击启动。切键和恢复时一起覆盖 `mods` 与 `lingyue-check.json`。请勿混用 0.17.9 后处理补丁。
+- Windows x64 使用独立的 Recomp 0.21.7 副本和独立存档。完整包已含配套宿主和 Forge，沿用 [FX304](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/tag/v0.353-FX304) 的专用宿主。解压后运行 `Start-Lingyue.cmd --check`，通过后再双击启动。切换键位和恢复默认时同时覆盖 `mods` 与 `lingyue-check.json`。请勿混用 0.17.9 后处理补丁。
 - Android 使用支持 Forge 的 Recomp，在 Files 页导入完整包，保留安卓专用动作档。
-- Eden / Ryujinx 需先配置 Forge，将 `Wilds-LS-World` 放入 GU 模组目录。Switch 需保留 Forge 前置，将 `atmosphere` 合并到 SD 卡根目录。
-- 回退时关闭游戏，移出本版文件并恢复备份。[上一版 FX294c](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/tag/v0.353-FX294c) 仍可下载。
+- Eden / Ryujinx 需先配置 Forge，将 `Wilds-LS-World` 放入 GU 模组目录。Switch 保留 Forge 前置，将 `atmosphere` 合并到 SD 卡根目录。
+- 回退时关闭游戏，移出本版文件并恢复备份，或重新安装[上一版 FX304](https://github.com/zeta233/MHGU-Wilds-Long-Sword/releases/tag/v0.353-FX304)。
 
-### 实测范围和已知问题
+### 验证和已知问题
 
-Windows Recomp 独立副本在鬼蛙任务中以受控站位复测。长距离跑动循环前后连续三次位移从 24、0、24 变为 24、24、24。三组成功进入二刀的样本均打满 5＋1。默认 R、互换 ZR 出气刃斩及两套键位下的收刀方向＋R 奔跑均已实测，恢复默认文件已校验。
+Windows Recomp 0.21.7 独立副本中，用铁刀验证了三组无双回纳，两次接待机，一次接后续派生。默认 R 和互换 ZR 均能打出气刃斩，收刀后的方向＋R 奔跑正常，已核对恢复默认文件。
 
-紧贴鬼蛙起步时另观察到一次约 0.2 秒停步，原因仍待确认。尚未覆盖全部地形和帧率。Android、Eden、Switch 完成构建、资源及回退校验，未实机验证。
+近景下手指仍可能显得偏直，手套与刀柄有局部重叠。个别采样出现一帧装备位置重复。尚未覆盖所有太刀外形、帧率和自然狩猎场景。Android、Eden、Switch 已完成构建、文件和回退校验，未实机验证。Windows 专用后处理效果不适用于其他平台。
 
 ### 编译此标签的插件
 
-沿用仓库 Rust 与 ARM 工具链。先从 Windows 完整包取出默认键位插件，运行 `python scripts/prepare-fx304.py 路径/mhw_ls_rebuild.nro`。脚本校验插件哈希后在本地准备编译所需的五张图集。再依次运行 `python scripts/bake_steel.py` 和 `python scripts/bake_scar.py` 生成刀光与伤口纹理。然后设置以下构建参数，再按 [构建步骤](scripts/RELEASE.md) 分别构建。
+沿用仓库 Rust 与 ARM 工具链。先从 Windows 完整包取出默认键位插件，运行 `python scripts/prepare-fx311.py 路径/mhw_ls_rebuild.nro`。脚本校验插件哈希后在本地准备编译所需的五张图集。再依次运行 `python scripts/bake_steel.py` 和 `python scripts/bake_scar.py` 生成刀光与伤口纹理。然后设置以下构建参数，再按 [构建步骤](scripts/RELEASE.md) 分别构建。
 
 ```powershell
 $env:ML_RADIANCE_IMPACT_FX = '1'

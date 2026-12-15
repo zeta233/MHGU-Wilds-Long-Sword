@@ -226,7 +226,10 @@ volatile u32 pursuit_light_suppression[2]; /* first cut sound path, duplicate im
 #endif
 /* Render only after actual local contact. Finite, bounded concurrent slots. */
 #if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
-typedef struct { unsigned owner,area,serial,src,id,target,held115;float born,x[3],axis[3]; } Spark35;
+typedef struct { unsigned owner,area,serial,src,id,target,held115;float born,x[3],axis[3];
+    float last_clock,hurt_time;
+    unsigned last_sample;
+} Spark35;
 volatile u32 finish105[12],gate106[8];
 static unsigned finish106_owned(void){
     return musou.demo_route&&musou.opening_path&&
@@ -251,6 +254,7 @@ static void contact35(void *target,const float *p,unsigned src,unsigned id){
     if(src==1000)++fx38_diag[4];
     Spark35 *s=&impacts35[seq35%8];
     s->owner=world.actor;s->area=byte(a,AREA);s->serial=++seq35;s->born=world_elapsed;
+    s->last_clock=world_elapsed;s->hurt_time=0;s->last_sample=sample_sequence;
     if(src>=450&&src<=452)++finish105[src-450];
     s->src=src;s->id=id;s->target=(unsigned)(uptr)target;
     // Snapshot the sheath exit before pursuit changes the active profile.
