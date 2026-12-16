@@ -329,6 +329,9 @@ static void attachment_multiply(const float *a,const float *b,float *out);
 static void attachment_rotate(const float *q,const float *v,float *out);
 static float att_sqrt(float);
 #if ML_ASCENDANCE_PROTOTYPE
+#include "support312.inc"
+#include "mount319.h"
+static unsigned fit319(void *a);
 static void guide310(void *a,float *pose,unsigned joint,float frame);
 #endif
 static unsigned attachment_pose(void *a,u32 role,float *out,u32 *joint,u32 *closed)
@@ -391,6 +394,7 @@ static unsigned attachment_pose(void *a,u32 role,float *out,u32 *joint,u32 *clos
         out[3]=out[11]=0;out[8]=out[9]=out[10]=1;
         *joint=role==9?12:8;
         *closed=role==9&&((index==4&&frame>=18)||(seat&&frame>=58));
+        if(seat&&role==10)offset312(a,out);
         /* Resolve both the visible sheath and the seated blade from the
          * same wrist pair, including the six frames of socket handoff. */
         if((motion==0x500+41 && frame>=20.f) || (rest && frame>=80.f && frame<99.f))
@@ -793,7 +797,8 @@ static float world_sin(unsigned angle);
 static float enhanced_sheathe_ease(float,float,float);
 static unsigned fx95_release(void);
 static void flash238(void *,float *,u32,float);
-static volatile float hands310[8];
+static volatile unsigned probe312;
+static volatile float hands310[8], bones312[132];
 static volatile float palm238[6],stride253[12];
 static const float sway253[][4]={
 {0.00000000f,0.00000000f,0.00000000f,1.00000000f},
@@ -915,20 +920,47 @@ static const float sway253[][4]={
 {-0.01255873f,-0.00741770f,0.01158113f,0.99982655f},
 {-0.00586030f,0.00480087f,0.00537049f,0.99995688f},
 };
-static const float grasp253[][4]={
-{0.01695592f,-0.43222706f,0.00913205f,0.90155913f},
-{-0.02203269f,-0.26294065f,-0.04145419f,0.96366920f},
-{-0.16357848f,-0.19140534f,-0.06553160f,0.96556289f},
-{-0.22739167f,-0.16330022f,-0.05158601f,0.95862660f},
-{-0.20872445f,-0.13777109f,-0.02294834f,0.96794969f},
-{-0.09917692f,-0.10410516f,-0.12374939f,0.98184120f},
-{-0.01352921f,-0.09799300f,-0.22029564f,0.97040412f},
-{0.04807671f,-0.11196917f,-0.26948174f,0.95526495f},
-{0.08486613f,-0.14018858f,-0.27352959f,0.94780086f},
-{0.09833745f,-0.17686967f,-0.26029882f,0.94408230f},
-{0.09078115f,-0.20907542f,-0.23423836f,0.94508129f}};
+static const float start323[][4]={
+{-0.163762417f,-0.005711558f,0.968478839f,-0.187611266f},
+{0.095785880f,-0.019197959f,0.987808658f,-0.121204612f},
+{0.319652252f,-0.018634627f,0.941857794f,-0.101877789f},
+{0.490938272f,-0.024660426f,0.859812851f,-0.138178648f},
+{0.642711178f,-0.047176832f,0.726550514f,-0.238371639f},
+{0.772285944f,-0.051977311f,0.557984517f,-0.299209054f},
+{0.879241063f,-0.040795005f,0.351393857f,-0.319050589f},
+{0.946436123f,-0.017138145f,0.152857365f,-0.283900642f},
+{0.961135651f,-0.049349644f,0.070293211f,-0.262377089f},
+{0.964979553f,-0.056248574f,-0.044833495f,-0.252270724f},
+{0.964656764f,-0.016825986f,-0.124156197f,-0.231817715f},
+{0.965927542f,0.080745652f,-0.148046505f,-0.196332257f},
+{0.972384211f,0.110532336f,-0.114466105f,-0.170730959f},
+{0.978501954f,-0.033637777f,-0.083835181f,-0.185402504f},
+{0.946528476f,-0.228868691f,-0.085119470f,-0.210849809f},
+{0.966877917f,-0.051567840f,-0.128024648f,-0.214703379f},
+{0.963817887f,0.057575505f,-0.112331262f,-0.234780385f},
+{0.962452683f,-0.028152360f,-0.137600212f,-0.232289601f},
+{0.954103585f,-0.128030030f,-0.157684475f,-0.220068778f},
+{0.928002774f,-0.242253236f,-0.181032833f,-0.217603618f},
+{0.881613645f,-0.358845530f,-0.234251865f,-0.197770905f},
+{0.815398778f,-0.480734480f,-0.274915878f,-0.168642973f},
+{0.727230560f,-0.595142018f,-0.317198269f,-0.127776951f},
+{0.628909432f,-0.693459238f,-0.345888792f,-0.062834354f},
+{0.515245374f,-0.767715342f,-0.380958109f,-0.002505559f},
+{0.414690782f,-0.819455296f,-0.386833726f,0.082971328f},
+{0.316495976f,-0.862995333f,-0.371735371f,0.129931387f},
+{0.234611500f,-0.890063037f,-0.343858251f,0.185759890f},
+{0.161364101f,-0.917535877f,-0.297072148f,0.209374499f},
+{0.194440732f,-0.923978516f,-0.259244971f,0.203097387f},
+{0.214847553f,-0.935517040f,-0.209275913f,0.186686875f},
+{0.238816309f,-0.944241985f,-0.158374038f,0.162146562f},
+{0.252277818f,-0.951449931f,-0.118865368f,0.130268780f},
+{0.268425518f,-0.950943044f,-0.083407056f,0.129222020f},
+{0.289522769f,-0.950534985f,-0.040722752f,0.104887872f},
+{0.291431761f,-0.951644259f,0.000272771f,0.097163048f}};
+
 
 static struct {void *actor; unsigned area,stamp,id;} last238;
+#include "tail313.h"
 static unsigned holds235(void *a){
     unsigned m=u16(a,MOTION),id=active_radiance_grip(a);
     /* The release clears the stance before GU samples its last pose. */
@@ -1030,20 +1062,20 @@ static const float guide235[2][81][4]={{
 {-0.056924848f,-0.087347119f,0.127106783f,0.986394398f},
 {-0.054579819f,-0.092650544f,0.213221672f,0.971068195f},
 {-0.044370376f,-0.118725275f,0.272982587f,0.953633098f},
-{-0.020015998f,-0.161397352f,0.294308556f,0.941771059f},
-{-0.007589463f,-0.266208563f,0.260884044f,0.927908895f},
-{0.050391241f,-0.468493844f,0.139616799f,0.870908371f},
-{0.141533032f,-0.635657781f,0.035245916f,0.758066825f},
-{0.216445578f,-0.778923412f,-0.018670911f,0.588286518f},
-{0.302493478f,-0.857682293f,-0.003866155f,0.415768966f},
-{0.229035599f,-0.968123593f,0.034543431f,0.095321327f},
-{0.072162996f,-0.945121701f,-0.042762857f,-0.315767020f},
-{0.000568065f,-0.832696588f,-0.085098501f,-0.547151089f},
-{-0.088057388f,-0.641109193f,-0.189835609f,-0.738368025f},
-{-0.090595557f,-0.421084034f,-0.254840747f,-0.865757977f},
-{-0.101942688f,-0.303666713f,-0.329506827f,-0.888155092f},
-{-0.102228836f,-0.188539114f,-0.380842618f,-0.899422686f},
-{-0.087961948f,-0.053353030f,-0.380379386f,-0.919090677f},
+{-0.052642425f,-0.197763529f,0.281852605f,0.937377976f},
+{-0.099712282f,-0.287138563f,0.296254196f,0.905451466f},
+{-0.178457758f,-0.387779914f,0.305688733f,0.851078119f},
+{-0.282786393f,-0.514394475f,0.290376454f,0.755719323f},
+{-0.421067810f,-0.622696862f,0.241326732f,0.613768625f},
+{-0.538226222f,-0.712179973f,0.166512605f,0.418790845f},
+{-0.609823449f,-0.767316469f,0.074142086f,0.183966706f},
+{-0.620370240f,-0.780702222f,-0.028264180f,-0.069612794f},
+{-0.568539885f,-0.750644739f,-0.126703963f,-0.311834860f},
+{-0.468615597f,-0.684756995f,-0.208959005f,-0.517535906f},
+{-0.354574133f,-0.551240566f,-0.282766101f,-0.700324464f},
+{-0.234539976f,-0.398723948f,-0.317453358f,-0.827788365f},
+{-0.130853886f,-0.242243401f,-0.321167428f,-0.906116371f},
+{-0.080245675f,-0.046361529f,-0.302382136f,-0.948670799f},
 {-0.074502490f,0.136686618f,-0.278215945f,-0.947819622f},
 {-0.068355591f,0.318671495f,-0.240750949f,-0.914229168f},
 {-0.040783423f,0.404431900f,-0.271191275f,-0.872483147f},
@@ -1119,25 +1151,25 @@ static const float guide235[2][81][4]={{
 {0.070915576f,-0.401391918f,0.098612658f,0.907816640f},
 {0.100156483f,-0.477514977f,0.058941889f,0.870904116f},
 {0.128179055f,-0.566995982f,0.029468679f,0.813152681f},
-{0.154731577f,-0.660399466f,0.009034140f,0.734744219f},
-{0.179092466f,-0.748982573f,0.000842176f,0.637926551f},
-{0.195777226f,-0.836603527f,0.004403283f,0.511611599f},
-{0.199951124f,-0.918283792f,0.022302965f,0.340994139f},
-{0.201761085f,-0.959874947f,0.031061785f,0.192269905f},
-{0.193267631f,-0.979604707f,0.040322363f,0.037367735f},
-{0.176593276f,-0.979546443f,0.044446556f,-0.085604226f},
-{0.141832830f,-0.964692258f,0.045309341f,-0.217254138f},
-{0.088495789f,-0.934019616f,0.026724314f,-0.345053130f},
-{0.046747847f,-0.880215092f,0.002078160f,-0.472262334f},
-{0.002952756f,-0.795743288f,-0.039767694f,-0.604319809f},
-{-0.051010570f,-0.572115780f,-0.171582617f,-0.800400438f},
-{-0.011712835f,-0.282424595f,-0.312731225f,-0.906806671f},
-{0.053334527f,-0.080912759f,-0.337446201f,-0.936343214f},
-{0.085823621f,-0.003529369f,-0.330081383f,-0.940036239f},
-{0.094022487f,0.035127356f,-0.309964485f,-0.945435275f},
-{0.098615595f,0.084519507f,-0.311012946f,-0.941489440f},
-{0.103197504f,0.164026866f,-0.315604905f,-0.928891278f},
-{0.104267309f,0.245742763f,-0.336572164f,-0.903027132f},
+{0.130050012f,-0.636709505f,0.025551884f,0.759628266f},
+{0.109472167f,-0.703493400f,0.016663903f,0.702022218f},
+{0.069616423f,-0.766926207f,-0.001861603f,0.637945359f},
+{0.001041642f,-0.797862087f,-0.026045993f,0.602276192f},
+{-0.083862993f,-0.827931001f,-0.059894447f,0.551280247f},
+{-0.186256803f,-0.851800626f,-0.111541065f,0.476762715f},
+{-0.292341355f,-0.864366345f,-0.170571168f,0.371904328f},
+{-0.384591762f,-0.862787561f,-0.241097465f,0.222618088f},
+{-0.454039312f,-0.833445326f,-0.311961468f,0.043557235f},
+{-0.488189998f,-0.772970489f,-0.375112753f,-0.153223925f},
+{-0.481826619f,-0.683023537f,-0.423571766f,-0.349154572f},
+{-0.435404434f,-0.572318552f,-0.453133643f,-0.526824785f},
+{-0.359941121f,-0.452479586f,-0.462270776f,-0.672317144f},
+{-0.268532157f,-0.333516838f,-0.454253418f,-0.781223932f},
+{-0.173433997f,-0.222043272f,-0.434038998f,-0.855702975f},
+{-0.084814502f,-0.079112865f,-0.416263692f,-0.901816053f},
+{-0.011192313f,0.053798784f,-0.388245802f,-0.919916094f},
+{0.036426901f,0.157875843f,-0.357079652f,-0.919914355f},
+{0.064443951f,0.250442570f,-0.332271213f,-0.907039876f},
 {0.073093843f,0.332143215f,-0.320255331f,-0.884180240f},
 {0.057926101f,0.424541006f,-0.334683337f,-0.839283364f},
 {0.057289996f,0.532857973f,-0.354320513f,-0.766314042f},
@@ -1360,6 +1392,7 @@ static void guide310(void *a,float *pose,unsigned joint,float frame)
     float rel[7],other[3],dir[3],v[3],z[3]={0,0,1};
     float palm[3]={left?5.790964f:-5.790964f,-2.860127f,-.117639f};
     float opposite[3]={-palm[0],palm[1],palm[2]};
+    offset312(a,left?palm:opposite);
     if(!attachment_relative_pose(matrix(a,joint),matrix(a,left?12:8),rel))return;
     attachment_rotate(rel+3,opposite,other);
     float len=0.f;
@@ -1528,6 +1561,7 @@ static unsigned enhanced_scabbard_pose(void *a,float *pose,u32 *joint,u32 *close
     }
     unsigned id=holds235(a);
     if(id&&frame>12.f&&*joint==8){
+        offset312(a,pose);
         if(active_radiance_grip(a)==id){last238.actor=a;last238.area=byte(a,AREA);last238.id=id;last238.stamp=sample_sequence;}
         const float *(*matrix)(void *,u32)=(const float *(*)(void *,u32))(*(uptr **)a)[0x54/4];
         const float identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -1536,6 +1570,10 @@ static unsigned enhanced_scabbard_pose(void *a,float *pose,u32 *joint,u32 *close
         float at=frame<80.f?frame:80.f;unsigned j=at<80.f?(unsigned)at:79,half=u16(a,HEADING)>>1;
         float yaw[4]={0,world_sin(half),0,world_sin(half+16384)};
         const float *l=guide235[id==13][j],*r=guide235[id==13][j+1];
+        if(id==13&&frame>80.f){
+            at=frame<118.f?frame:118.f;j=at<118.f?(unsigned)at:117;
+            l=guide313[j-80];r=guide313[j-79];
+        }
         float q[4],world235[4],local[4],norm=0,dot=0,t=at-j;
         for(unsigned k=0;k<4;k++)q[k]=l[k]+(r[k]-l[k])*t;
         attachment_multiply(yaw,q,world235);
@@ -1953,10 +1991,21 @@ static void entry140(void *a,unsigned slot,float blend,float start,float rate)
             }else{
                 for(unsigned j=0;j<272;j++){
                     if(bone>=13&&j>=64)break;
-                    unsigned long long v=bone<13?upper237[idx][bone][j>80?80:j]:body140[idx][bone][j];
+                    unsigned long long v=(idx&&bone<13&&j>80)?tail313[bone][j>118?37:j-81]:bone<13?upper237[idx][bone][j>80?80:j]:body140[idx][bone][j];
                     dst[2*j]=(u32)v;dst[2*j+1]=(u32)(v>>32);
                 }
                 bone++;
+            }
+        }
+    }
+    reset312(a);
+    if(use&&slot==230&&id==13){
+        unsigned m=model312(a);
+        for(unsigned i=0;i<3;i++){
+            u32 *dst=(u32 *)(uptr)c->tracks[9+i][3];
+            for(unsigned j=m?42:56;j<272;j++){
+                unsigned long long q=grip313[m==178?0:m==95?1:2][i][(j>118?118:j)-42];
+                dst[2*j]=(u32)q;dst[2*j+1]=(dst[2*j+1]&0xff000000u)|(u32)(q>>32);
             }
         }
     }
@@ -3577,12 +3626,60 @@ apply_attachment:
             }
         }else b->actor=0;
     }
+    /* Resolve the current wrist in hunter space. Interpolate once from
+       the outgoing grip, never accumulate rotations from a prior draw. */
+    if(role==9&&joint==12&&(motion==0x500+112||motion==0x500+113||motion==0x500+94)){
+        static struct {void *a,*o;unsigned area,motion,stamp;float q[4],prev;} join323;
+        unsigned running=motion==0x500+94;
+        float f=real(a,FRAME);
+        if(f>=0.f&&f<(running?10.f:24.f)){
+            const float *(*matrix)(void *,u32)=(const float *(*)(void *,u32))(*(uptr **)a)[0x54/4];
+            const float id[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+            float rel[7],toLocal[4],q[4],out[4];
+            unsigned half=u16(a,HEADING)>>1;
+            float yaw[4]={0,world_sin(half),0,world_sin(half+16384)};
+            if(attachment_relative_pose(matrix(a,joint),id,rel)){
+                attachment_multiply(rel+3,yaw,toLocal);
+                float at=running?24.f+f:f*24.f/22.f;
+                unsigned n=(unsigned)at;
+                float dot=0.f,r=0.f,t=1.f;
+                if(!running){
+                    unsigned fresh=join323.a!=a||join323.o!=object||join323.area!=byte(a,AREA)||
+                        join323.motion!=motion||sample_sequence-join323.stamp>6u||f<join323.prev;
+                    if(fresh){
+                        float inv[4]={-toLocal[0],-toLocal[1],-toLocal[2],toLocal[3]};
+                        attachment_multiply(inv,pose+4,join323.q);
+                        join323.a=a;join323.o=object;join323.motion=motion;join323.area=byte(a,AREA);
+                    }
+                    join323.stamp=sample_sequence;join323.prev=f;
+                    /* The two incoming poses point in different directions.
+                       Take the short path to the first raised-blade pose. */
+                    unsigned lead=motion==0x500+112?8:6;
+                    if(at<lead){
+                        t=enhanced_sheathe_ease(at,0.f,(float)lead);
+                        n=lead;at=(float)lead;
+                        for(int j=0;j<4;j++)dot+=join323.q[j]*start323[n][j];
+                    }
+                }
+                for(int j=0;j<4;j++){
+                    float u=start323[n][j]+(at-n)*(start323[n+1][j]-start323[n][j]);
+                    q[j]=t*u+(dot<0?t-1:1-t)*join323.q[j];r+=q[j]*q[j];
+                }
+                if(r>.01f){
+                    r=att_sqrt(r);for(int j=0;j<4;j++)q[j]/=r;
+                    attachment_multiply(toLocal,q,out);
+                    for(int j=0;j<4;j++)pose[j+4]=out[j];
+                    center238(a,pose,12,running?1.f:enhanced_sheathe_ease(f,0.f,5.f),15.f);
+                }
+            }
+        }
+    }
     if(motion==0x500+PURSUIT_RUN_SLOT&&(role==9||role==10)){
         float f=real(a,FRAME);
         if(f>=0.f&&f<118.f){
             unsigned i=(unsigned)f;
-            const float (*keys)[4]=role==10?sway253:grasp253;
-            if((role==10&&joint==2)||(role==9&&joint==12&&f<10.f)){
+            const float (*keys)[4]=sway253;
+            if(role==10&&joint==2){
                 unsigned j=i<117?i+1:i;
                 float q[4],dst[4],len=0;
                 for(int k=0;k<4;k++){
@@ -3668,6 +3765,14 @@ apply_attachment:
             align309(a,pose,stop309,20,f-21.f,enhanced_sheathe_ease(f,21.f,25.f));
         }
     }
+    if(probe312&&role==9&&(motion==0x500+41||motion==0x500+32||motion==0x500+230||motion==0x500+79||motion==0x500+93)){
+        const unsigned js[8]={2,5,6,7,8,10,11,12};
+        for(unsigned j=0;j<8;j++){
+            const float *p=((const float *(*)(void *,u32))(*(uptr **)a)[0x54/4])(a,js[j]);
+            if(p)for(unsigned i=0;i<16;i++)bones312[j*16+i]=p[i];
+        }
+        bones312[128]=motion-0x500;bones312[129]=real(a,FRAME);bones312[130]=sample_sequence;bones312[131]=support312.actor==a?support312.model:0;
+    }
     if((motion==0x500+41||motion==0x500+32) && (role==9||role==10)){
         unsigned left=role==10;
         if(joint==(left?8:12)&&real(a,FRAME)<20.f&&finish_musou309(41))guide310(a,pose,joint,real(a,FRAME));
@@ -3683,6 +3788,101 @@ apply_attachment:
             float w=enhanced_sheathe_ease(f,36,40)*(1-enhanced_sheathe_ease(f,57,64));
             palm238[0]=f;palm238[1]=center238(a,pose,joint,w,32.f);
             palm238[2]=center238(a,pose,joint,0,32.f);palm238[3]=joint;palm238[4]=motion-0x500;palm238[5]=sample_sequence;
+        }
+    }
+#endif
+#if ML_WORLD_COMBAT && ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE
+    if(role==9||role==10){
+        static struct { void *actor;unsigned area,stamp;float amount;} pivot313;
+        float f=real(a,FRAME),w=0.f;
+        unsigned cut=motion==0x500+93;
+        unsigned hold314=holds235(a),walk314=hold314==10;
+        if(hold314==13||walk314){
+            w=walk314?enhanced_sheathe_ease(f,24.f,39.f):enhanced_sheathe_ease(f,31.f,51.f);
+            pivot313.actor=a;pivot313.area=byte(a,AREA);pivot313.stamp=sample_sequence;pivot313.amount=w;
+        }else if(cut&&f>=0.f&&f<9.2f&&last238.actor==a&&(last238.id==13||last238.id==10)&&pivot313.actor==a&&
+            pivot313.area==byte(a,AREA)&&sample_sequence-pivot313.stamp<=65u&&alive244(a,f))
+            w=pivot313.amount*(1.f-enhanced_sheathe_ease(f,0.f,9.2f));
+        if(w>0.f){
+            const float *(*matrix)(void *,u32)=(const float *(*)(void *,u32))(*(uptr **)a)[0x54/4];
+            float rel[7];const float *m=matrix(a,joint),*r=matrix(a,12);
+            if(m&&r&&attachment_relative_pose(m,r,rel)){
+                float palm[]={-5.790964f,-2.860127f,-.117639f},rp[3];
+                attachment_rotate(rel+3,palm,rp);
+                unsigned ang=(unsigned)(16384.f*w);
+                float step[]={world_sin(ang),0,0,world_sin(ang+16384)},q[4],axis[]={0,0,1},v[3];
+                if(cut&&pivot313.amount>=.999f){
+                    // Match the releasing pose at F9.2, maintaining separate tracks after F6.
+                    float t=f/1.15f;unsigned j=t<8.f?(unsigned)t:7;
+                    const float *l=exit313[role-9][j],*b=exit313[role-9][j+1];
+                    float norm=0;
+                    for(unsigned k=0;k<4;++k){step[k]=l[k]+(b[k]-l[k])*(t-j);norm+=step[k]*step[k];}
+                    norm=1.f/att_sqrt(norm);for(unsigned k=0;k<4;++k)step[k]*=norm;
+                }
+                attachment_multiply(pose+4,step,q);attachment_rotate(q,axis,v);
+                float phase314=walk314?31.f+(f-24.f)*(20.f/15.f):f;
+                float carry=cut?(support312.actor==a&&support312.slot==93&&support312.model==2&&pivot313.amount>=.999f?
+                    1.f-enhanced_sheathe_ease(f,5.75f,9.2f):w):(role==9?enhanced_sheathe_ease(phase314,31.f,34.f):enhanced_sheathe_ease(phase314,40.f,54.f));
+                // The stone guard extends into the usual grip. Move both hands onto its narrow section.
+                float reach=2.3f+(model312(a)==178?22.7f:6.7f)*w;
+                if(!cut&&role==10&&carry<1.f){
+                    float hand[7],lp[3],anchor[]={5.790964f,-2.860127f,-.117639f};
+                    const float *left=matrix(a,8);
+                    if(left&&attachment_relative_pose(m,left,hand)){
+                        attachment_rotate(hand+3,anchor,lp);
+                        float t=enhanced_sheathe_ease(phase314,31.f,36.f);
+                        for(unsigned k=0;k<3;++k)pose[k]+=t*(hand[k]+lp[k]-55.f*v[k]-pose[k]);
+                    }
+                }
+                for(unsigned k=0;k<3;k++)pose[k]+=(rp[k]+rel[k]+reach*v[k]-pose[k])*carry;
+                for(unsigned k=0;k<4;k++)pose[k+4]=q[k];
+            }
+        }
+    }
+#endif
+
+#if ML_WORLD_COMBAT && ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE
+    /* Align both halves of the wide guard ahead of the draw. */
+    if(motion==0x500+230&&(role==9||role==10)&&holds235(a)==13&&fit319(a)==1){
+        float t=enhanced_sheathe_ease(real(a,FRAME),33.f,55.f);
+        unsigned k=(unsigned)(15474.f*t);
+        float z[4]={0,0,world_sin(k),world_sin(k+16384)},q[4];
+        attachment_multiply(pose+4,z,q);
+        for(unsigned i=0;i<4;i++)pose[4+i]=q[i];
+    }
+    /* EX60 transfers the grip while EX12/15 swing with the left hand.
+       Never inherit the old right-hand blade or back-mounted scabbard
+       correction during the draw. The two parents overlap at the return. */
+    if(motion==0x500+93 && support312.actor==a && support312.slot==93 &&
+       byte(a,AREA)==support312.area && (role==9||role==10) &&
+       (support312.model==1||support312.model==2)){
+        float f=real(a,FRAME);
+        if(f>=0.f&&f<=52.001f){
+            unsigned ix318=role-9;
+            unsigned select=ix318?(f>=36.0f||(support312.model==1&&f<3.75f)):(f>=42.0f);
+            joint=ix318?(select?2:12):(select?12:8);
+            float t=f*4.f;
+            unsigned j=t<208.f?(unsigned)t:207;
+            float frac=t-j;
+            unsigned which=fit319(a);
+            const float (*src)[2][7]=which?mount319[which-1][support312.model-1][ix318]:support318[support312.model-1][ix318];
+            const float *one=src[j][select],*two=src[j+1][select];
+            float dot=0.f,len=0.f;
+            for(unsigned i=0;i<3;i++)pose[i]=one[i]+frac*(two[i]-one[i]);
+            for(unsigned i=3;i<7;i++)dot+=one[i]*two[i];
+            for(unsigned i=3;i<7;i++){
+                float z=(1.f-frac)*one[i]+(dot<0.f?-frac:frac)*two[i];
+                pose[i+1]=z;len+=z*z;
+            }
+            if(len>.001f){
+                float inv=1.f/att_sqrt(len);
+                for(unsigned i=4;i<8;i++)pose[i]*=inv;
+            }
+            if(ix318){
+                float in=support312.model==1?enhanced_sheathe_ease(f,1.4f,4.4f):1.f;
+                float size=.8f+.2f*in*(1.f-enhanced_sheathe_ease(f,32.5f,37.5f));
+                for(unsigned i=8;i<11;i++)pose[i]=size;
+            }
         }
     }
 #endif
@@ -3942,6 +4142,21 @@ static void basic_resume171(void *a){
 }
 #include "world_adapter.inc"
 #if ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE
+static unsigned fit319(void *a){
+    const PursuitBladeTip *b=pursuit_core_blade(a);
+    if(!b)return 0;
+    const char *s=(const char *)pursuit_tip_model+8;
+    float z=b->tip[2],x=b->tip[0];
+    if(z>266.7f&&z<267.1f&&x>39.4f&&x<39.9f&&world_resource_path(s,"weapon/w07/swo123/ken123"))return 1;
+    if(z>264.8f&&z<265.3f&&x>46.1f&&x<46.6f&&world_resource_path(s,"weapon/w07/swo128/ken128"))return 2;
+    if(z>235.6f&&z<236.1f&&x>34.3f&&x<34.9f&&world_resource_path(s,"weapon/w07/swo170/ken170"))return 3;
+    return 0;
+}
+static unsigned route317(void *a){
+    if(world.slot!=93||ascendance.valor_flash)return 0;
+    if(lead52())return 1;
+    return flash22_active()==15&&last238.actor==a&&last238.id==13&&last238.area==byte(a,AREA)&&sample_sequence-last238.stamp<=8u?2:0;
+}
 static unsigned release309(void){
     return world.slot==RADIANCE_FLASH_SLOT&&!ascendance.valor_flash ? flash22_active() : 0;
 }
@@ -4277,7 +4492,8 @@ static u32 update(void *a,u32 b,u32 c,u32 d,NativeCall original)
     if(a==first191.actor&&(u16(a,MOTION)!=0x568||byte(a,AREA)!=first191.area||u16(a,STATE)!=16))release191(a);
     if(a==fade188.actor&&(u16(a,MOTION)!=0x582||byte(a,AREA)!=fade188.area||u16(a,STATE)!=16))release188(a);
     if(a==link185.actor&&(u16(a,MOTION)!=0x500+link185.slot||real(a,FRAME)>=34.f))reset185(a);
-    if(a==actor140&&(u16(a,MOTION)!=slot140+0x500||active_radiance_grip(a)!=id140||real(a,FRAME)>=82.f))release140(a);
+    if(a==support312.actor&&(u16(a,MOTION)!=0x500+support312.slot||byte(a,AREA)!=support312.area||u16(a,STATE)!=16))reset312(a);
+    if(a==actor140&&(u16(a,MOTION)!=slot140+0x500||active_radiance_grip(a)!=id140||real(a,FRAME)>=(id140==13?121.f:82.f)))release140(a);
     if(!local_supported(a)){
 #if ML_WORLD_PRESENTATION && ML_WILDS_MOVES && WORLD_AUDIO_WEAPON
         /* Native styles also share the replaced Long Sword weapon banks. */

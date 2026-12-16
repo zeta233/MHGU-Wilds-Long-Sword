@@ -1664,15 +1664,31 @@ static void contact25_lens(const WRadianceOverlay *fx,unsigned mid,float age)
     if(!contact24_trace[9]||control<contact24_trace[9])contact24_trace[9]=control;
     contact24_trace[10]=control;
 }
+// Both accents are projected afresh, even after the player starts pursuit.
+// The actor can counter before their own cut lands: retain the real counter
+// point in that case, and never borrow an earlier attack's projection.
+static void cut_ray316(const WRadianceOverlay *fx,float *ray) {
+    ray[0]=fx->position[0]-124.f*fx->axis[0];
+    ray[1]=fx->position[1]-124.f*.61f;
+    ray[2]=fx->position[2]-124.f*fx->axis[2];
+}
+static unsigned match316(void *actor,Spark35 *s) {
+    const WRadianceOverlay *fx=world_radiance_layers+RADIANCE_CONTACT;
+    if(!fx->strike24||fx->strike24!=radiance_flash_id||fx->actor!=actor||
+       fx->area!=s->area||world.slot!=RADIANCE_FLASH_SLOT)return 0;
+    float age=world_fx_now()-fx->born;
+    if(!(age>=0.f&&age<.52f))return 0;
+    for(unsigned k=0;k<3;k++)s->x[k]=fx->position[k];
+    cut_ray316(fx,s->axis);
+    return 1;
+}
 static void contact24_draw(const WRadianceOverlay *fx,unsigned view,float age)
 {
     if(!fx->strike24||age<0.f||age>=.52f)return;
     float sn=fx->axis[0],cs=fx->axis[2];
-    // heading+90 projects to screen left in the chase camera.
-    // Use the opposite lateral so the positive ray points down-right.
     float axis[3]={-sn,-.61f,-cs};
     float ray[3];
-    for(unsigned k=0;k<3;++k)ray[k]=fx->position[k]+124.f*axis[k];
+    cut_ray316(fx,ray);
     unsigned mid=world_radiance_project(fx->position,view,1),end=world_radiance_project(ray,view,1);
     if(!mid)return;
     if(contact24_trace[0]!=fx->strike24){
@@ -1778,7 +1794,11 @@ static void contact23_sparks(const WRadianceOverlay *fx,unsigned view,float age)
     }
 }
 
-static void radiance23_project(void *a,unsigned view)
+// Shared by the coat and the ignition. Keep the unprojected points
+// for the moving trail, and the actual camera for grip and trail reprojection.
+typedef struct { unsigned valid,screen[3],adj,saya319;float points[3][3],b[3][3],r[3][3]; } Rail315;
+static unsigned socket315(const float *p,unsigned view,Rail315 *rail);
+static void radiance23_project(void *a,unsigned view,Rail315 *rail)
 {
     if(!world_bound||world_bound_actor!=(u32)(uptr)a||!ascendance_owner(a)||
        u16(a,STATE)!=16||u16(a,MOTION)!=0x500+world.slot||!stance23_id)return;
@@ -1788,7 +1808,8 @@ static void radiance23_project(void *a,unsigned view)
         ((release500_id&&release500_id==radiance_flash_id)||lead52());
     if(!hold&&!cut)return;
     float f=real(a,FRAME);
-    if(!(f>=0.f)||(cut&&f>=19.f))return;
+    unsigned left319=cut&&world.slot==93&&support312.actor==a&&support312.slot==93;
+    if(!(f>=0.f)||(cut&&f>=(left319?34.f:19.f)))return;
     /* Approximate the motion 60 blade cue at source F7-9. No hit event. */
     if(cut&&lead52()&&f<3.1f)return;
     unsigned area=byte(a,AREA);
@@ -1797,30 +1818,22 @@ static void radiance23_project(void *a,unsigned view)
         for(unsigned i=0;i<18;++i)radiance23_trace[i]=0;
         radiance23_trace[0]=stance23_id;
     }
-    unsigned mobile92=hold&&entry92[2]==10;
+    unsigned mobile92=hold&&entry92[2]==10,active313=hold&&holds235(a)==13;
     if(hold&&f<(mobile92?26.f:36.4f)&&!glow23.stage)return;
     void *w=(void *)(uptr)word(a,0x23a0);
     const PursuitBladeTip *blade=pursuit_core_blade(a);
     if(!w||!blade||word(w,0x30)!=(u32)(uptr)a)return;
+    if(!rail->valid){glow23.last_valid=0;return;}
     const float *m=(const float *)((uptr)w+0xb0);
-    float root[3],edge[3],middle[3];
-    for(unsigned k=0;k<3;++k){
-        float side=m[k]*blade->tip[0]+m[4+k]*blade->tip[1];
-        float ax=m[8+k]*blade->tip[2];
-        root[k]=m[12+k]+.075f*ax-.24f*side;
-        edge[k]=m[12+k]+.991f*ax+.96f*side;
-        middle[k]=.5f*(root[k]+edge[k])-.19f*side;
-        float d=root[k]-real(a,0x40+4*k);
-        if(!(d>-510.f&&d<510.f))return;
-    }
+    const float *root=rail->points[0],*edge=rail->points[2];
     unsigned fm=(unsigned)(f*100.f+.5f);
     if(hold&&!glow23.stage){glow23.stage=1;radiance23_trace[1]=fm;}
     // GU F70 and F73.33 are consecutive updates. Do not repeat the
     // crest on a walk/stop rebind, or synthesize it on a short release.
-    if(hold&&f>=(mobile92?56.f:69.9f)&&f<(mobile92?71.f:83.f)&&glow23.stage==1){
+    if(hold&&f>=(mobile92?56.f:active313?53.5f:69.9f)&&f<(mobile92?71.f:83.f)&&glow23.stage==1){
         glow23.stage=2;glow23.lit=world_fx_now();radiance23_trace[2]=fm;
     }
-    if((cut||f>=(mobile92?63.f:73.1f))&&glow23.stage<3){
+    if((cut||f>=(mobile92?63.f:active313?61.f:73.1f))&&glow23.stage<3){
         if(glow23.stage!=2)glow23.lit=world_fx_now();
         glow23.stage=3;radiance23_trace[3]=fm+1;radiance23_trace[4]=cut?2:1;
     }
@@ -1833,6 +1846,12 @@ static void radiance23_project(void *a,unsigned view)
     unsigned flare=glow23.stage>=2&&age>=0.f&&age<.255f?(unsigned)(255.f-age*1000.f):0;
     // Store physical endpoints across the cut. Reproject the previous
     // pose with this frame's view instead of carrying an old screen XY.
+    static unsigned lastSaya319;
+    if(left319){
+        if(lastSaya319!=rail->saya319||f<glow23.prev_f-.05f||f>glow23.prev_f+2.6f)
+            glow23.last_valid=0;
+        lastSaya319=rail->saya319;
+    }
     if(cut&&(!glow23.last_valid||f>glow23.prev_f+.05f)){
         for(unsigned k=0;k<3;++k){
             glow23.prev_near[k]=glow23.near[k];glow23.prev_far[k]=glow23.far[k];
@@ -1840,24 +1859,23 @@ static void radiance23_project(void *a,unsigned view)
         }
         glow23.prev_f=f;if(glow23.last_valid<2)++glow23.last_valid;
     }
-    unsigned start=world_radiance_project(root,view,1),end=world_radiance_project(edge,view,1);
-    unsigned mid=world_radiance_project(middle,view,1);
+    unsigned start=rail->screen[0],end=rail->screen[2],mid=rail->screen[1];
     if(!start||!end||!mid){++radiance23_trace[11];return;}
     unsigned clock=(unsigned)(world_fx_now()*60.f)&65535u;
     unsigned mask=(phase<<12)|((fm/10u)&4095u);
     if(phase==5&&glow23.last_valid==2&&f<=15.f){
-        unsigned p=world_radiance_project(glow23.prev_near,view,1);
-        unsigned q=world_radiance_project(glow23.prev_far,view,1);
+        unsigned p=socket315(glow23.prev_near,view,rail);
+        unsigned q=socket315(glow23.prev_far,view,rail);
         if(p&&q){ml_radiance_screen(601,p,q,clock);++radiance23_trace[10];}
     }
     // Guard socket and negative local Z extent in the very same camera sample.
     float heel279[3],hz=blade->heel279;
     if(hz< -12.f && hz> -.68f*blade->tip[2]){
         for(unsigned k=0;k<3;++k)heel279[k]=m[12+k]+m[k+8]*hz;
-        unsigned ga=world_radiance_project(m+12,view,1),gb=world_radiance_project(heel279,view,1);
+        unsigned ga=socket315(m+12,view,rail),gb=socket315(heel279,view,rail);
         if(ga&&gb)ml_radiance_screen(1496,ga,gb,clock);
     }
-    ml_radiance_screen(600,mid,1u+flare,clock);
+    ml_radiance_screen(600,mid,1u+flare+(active313?512u:0u)+(left319?1024u:0u),clock);
     ml_radiance_screen(599,start,end,mask);
     ++radiance23_trace[phase+4];
     radiance23_trace[12]=fm;radiance23_trace[13]=start;radiance23_trace[14]=end;
@@ -1867,6 +1885,11 @@ static void radiance23_project(void *a,unsigned view)
 #endif
 #if ML_WORLD_PRESENTATION && ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
 #include "blade33.inc"
+static unsigned socket315(const float *src,unsigned view,Rail315 *rail){
+    float v[3]={src[0],src[1],src[2]};
+    if(rail->adj)project218(v,rail->b,rail->r);
+    return world_radiance_project(v,view,1);
+}
 /* The native knockdown state can bypass world_follow_tick for seconds.
  * Count only missing simulation steps for this particle. Neither gameplay
  * time nor hit deduplication should advance from a camera callback. */
@@ -1897,7 +1920,7 @@ static void project35(void *a,unsigned view){
                 finish105[k+9]=x;
             }
             ml_radiance_screen(1455+j*2,x,y,(unsigned)(dt*1000+.5f));
-            ml_radiance_screen(1456+j*2,s->src,s->serial&0xffffff,s->src==440?s->held115:s->id&65535);
+            ml_radiance_screen(1456+j*2,s->src,s->serial&0xffffff,s->src==440?(s->held115|(s->linked316<<1)):s->id&65535);
         }
     }
 }
@@ -1915,9 +1938,10 @@ static void world_radiance_overlay(void *a,void *camera)
     pursuit_blade_heat(a,(unsigned)view,camera);
     if(pursuit_lens.kind!=2)world_pursuit_lens_draw(a,(unsigned)view);
     world_radiance_heat_overlay(a,(unsigned)view);
-    radiance23_project(a,(unsigned)view);
 #if ML_WORLD_PRESENTATION && ML_WILDS_MOVES && ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
-    wrap_project266(a,(unsigned)view,camera);
+    Rail315 rail={0};
+    wrap_project266(a,(unsigned)view,camera,&rail);
+    radiance23_project(a,(unsigned)view,&rail);
     ly33_project(a,(unsigned)view);
     project35(a,(unsigned)view);
 #endif

@@ -1833,6 +1833,9 @@ static void world_bind_motion(void *a)
 #endif
     switch_guard_stage(3,world.slot);
 #if ML_ASCENDANCE_PROTOTYPE
+    enter312(a,world.slot,world_entry_start);
+    if(world.slot==93&&support312.actor==a&&support312.slot==93&&world_entry_blend>4)
+        world_entry_blend=4;
     if(world.slot==230||world.slot==79)entry140(a,world.slot,world_entry_blend,world_entry_start,world_entry_speed);
     else
 #endif

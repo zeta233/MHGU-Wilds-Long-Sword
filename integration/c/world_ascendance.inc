@@ -770,6 +770,7 @@ static void ascendance_sheathe_pose_tick(void *a,const WObservation *o)
     else if(relax){target=RADIANCE_HOLD_SLOT;blend=3;}
     if(target==previous||(ascendance.sheathe&&!ascendance_sheathe_resource(a)))return;
     float frame=rest||hold||relax?80:real(a,FRAME);
+    enter312(a,target,frame);
     original_layer(a,0,5000+target,0x81,blend,frame,1);
     if(u16(a,MOTION)!=0x500+target)return;
     world.slot=target;
@@ -1110,7 +1111,17 @@ static float ascendance_frame_speed(void *a)
 {
     unsigned motion=u16(a,MOTION);
     float frame=real(a,FRAME);
-    if(motion==0x500+230&&ascendance.radiance==RADIANCE_HOLD&&active_radiance_grip(a)==13&&frame<86)return 1.16f;
+    if(motion==0x500+230&&ascendance.radiance==RADIANCE_HOLD&&active_radiance_grip(a)==13&&frame<86){
+        // Training take 1, 520/13. Sample near the middle of a GU update.
+        static const float key[][2]={{29,1.02f},{37,1.16f},{42.17f,1.37f},{46.44f,1.54f},{52.93f,1.78f},{56.47f,1.67f},{58.14f,1.43f},{59.57f,1.f}};
+        float f=frame+1.1f;
+        if(f<=29)return 1.02f;
+        for(unsigned j=1;j<sizeof(key)/sizeof(key[0]);j++)if(f<=key[j][0]){
+            const float *l=key[j-1],*r=key[j];
+            return l[1]+(r[1]-l[1])*(f-l[0])/(r[0]-l[0]);
+        }
+        return 1.f;
+    }
     if(motion==0x500+PURSUIT_FIRST_SLOT){
         if(radiance_pursuit.first_hit_hold>0)return 0;
         float rate=ascendance_rate_at(pursuit_first_rates,PURSUIT_FIRST_FRAMES,frame);

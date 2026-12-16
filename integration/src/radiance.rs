@@ -84,12 +84,12 @@ const PURSUIT_FACET32:usize=15;
 const PRESET32:[f32;16]=[1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.48,0.96,0.74,0.91,0.84,0.36,0.43,0.43];
 #[inline(always)] fn tune32(i:usize)->f32{PRESET32[i]}
 
-static LAYERS: [AtomicU64; 1497] = [const { AtomicU64::new(0) }; 1497];
+static LAYERS: [AtomicU64; 1578] = [const { AtomicU64::new(0) }; 1578];
 
 #[unsafe(no_mangle)]
 extern "C" fn ml_radiance_screen(layer: u32, start: u32, end: u32, age: u32) {
     if let Some(entry) = LAYERS.get(layer as usize) {
-        entry.store(u64::from(start) | u64::from(end) << 24 | u64::from(age) << 48, Ordering::Relaxed);
+        entry.store(u64::from(start) | u64::from(end) << 24 | u64::from(age) << 48, if layer==1495 {Ordering::Release} else {Ordering::Relaxed});
     }
 }
 
@@ -273,7 +273,7 @@ fn draw_parry_smoke(dl:&DrawList,size:ImVec2,scale:f32) {
         let q=point((state>>24) as u32 & 0xff_ffff,size);
         let age=(state>>48) as f32/480.;
         let ramp=smooth(age/0.07)*(1.0-smooth((age-0.12)/0.26));
-        let alpha=(ramp*[88.,75.,61.][j]) as u8;
+        let alpha=(ramp*[44.,36.,29.][j]) as u8;
         if alpha==0||p.x<0.26*size.x||p.x>0.75*size.x||p.y<0.32*size.y||p.y>0.73*size.y {continue;}
         let span=(q.x-p.x).abs().max((q.y-p.y).abs());
         let r=(span*0.52).clamp(10.*scale,29.*scale)*(0.72+1.3*age);
@@ -300,7 +300,7 @@ pub fn finisher_flash_active() -> bool {
 pub static radiance23_drawn:[Word;7]=[const {Word::new(0)};7];
 
 #[cfg(ml_recomp_runtime)]
-fn draw_radiance23(dl:&DrawList,size:ImVec2,scale:f32,vis:&[f32;9]) {
+fn draw_radiance23(dl:&DrawList,size:ImVec2,scale:f32,vis:&[f32;9],glow:&Option<Rail281>) {
     let s=take32(&LAYERS[599],Ordering::Acquire);
     let handle=take32(&LAYERS[1496],Ordering::Relaxed);
     let aux=take32(&LAYERS[600],Ordering::Acquire);
@@ -310,9 +310,13 @@ fn draw_radiance23(dl:&DrawList,size:ImVec2,scale:f32,vis:&[f32;9]) {
     if !(1..=5).contains(&phase) {return;}
     let f=((s>>48)&4095) as f32*0.1;
     let t=(aux>>48) as u32;
-    let flare=(((aux>>24)&4095) as f32-1.0)/255.0;
+    let active313=((aux>>24)&512)!=0;
+    let flare=(((aux>>24)&511) as f32-1.0)/255.0;
     let a=point(s as u32,size);let b=point((s>>24) as u32,size);
-    let mid=point(aux as u32,size);
+    let Some(rail)=glow.as_ref() else {return;};
+    let matches=|p:ImVec2,q:ImVec2| (p.x-q.x).abs().max((p.y-q.y).abs())<0.01;
+    if !matches(a,rail.points[0]) || !matches(b,rail.points[8]) ||
+        !matches(point(aux as u32,size),rail.points[4]) {return;}
     let dx=b.x-a.x;let dy=b.y-a.y;
     let mut len=dx.abs().max(dy.abs());
     if len<2.0*scale || len>size.y*1.2 {return;}
@@ -321,22 +325,32 @@ fn draw_radiance23(dl:&DrawList,size:ImVec2,scale:f32,vis:&[f32;9]) {
     let v=ImVec2::new(dx/len,dy/len);
     let z=ImVec2::new(-v.y,v.x);
     let unit=(len/135.0).clamp(0.55*scale,1.48*scale);
-    let bend=((mid.x-a.x)*z.x+(mid.y-a.y)*z.y).clamp(-0.11*len,0.11*len);
     let xy=|u:f32,w:f32| {
-        let y=w+4.0*bend*u*(1.0-u);
-        ImVec2::new(a.x+dx*u+z.x*y,a.y+dy*u+z.y*y)
+        let t=8.0*u.clamp(0.0,1.0);
+        let i=(t as usize).min(7);
+        let p=rail.points[i];let q=rail.points[i+1];let k=t-i as f32;
+        ImVec2::new(p.x+(q.x-p.x)*k+z.x*w,p.y+(q.y-p.y)*k+z.y*w)
     };
     let pulse=1.0-(((t%43) as f32/21.0)-1.0).abs();
     let cut=phase==5;
     let gain=match phase {
         1 => 0.30+0.32*smooth((f-36.4)/18.0),
         4 => 0.85+0.15*smooth(f/7.0),
+        5 if ((aux>>24)&1024)!=0 => 1.0-0.56*smooth((f-12.0)/6.9)-0.44*smooth((f-21.0)/13.0),
         5 => 1.0-smooth((f-12.0)/6.9),
         _ => 0.77+0.10*pulse+0.13*flare,
     };
-    let gain=gain*tune32(if cut { RELEASE_BLADE32 } else { HOLD_BLADE32 });
+    let gain=gain*tune32(if cut { RELEASE_BLADE32 } else { HOLD_BLADE32 })*if active313 {1.12+0.37*flare} else {1.0};
     if gain<=0.01 {return;}
     radiance23_drawn[phase-1].fetch_add(1,Ordering::Relaxed);
+    if RECORD32 {
+        // Post-filter screen coordinates, in 1/16 px at the native viewport.
+        for (j,p) in rail.points.iter().enumerate() {
+            let x=(p.x*20480.0/size.x) as i32 as u32;
+            let y=(p.y*11520.0/size.y) as i32 as u32;
+            emit32(1540+j as u32,x as u64|((y as u64)<<32));
+        }
+    }
     let mix=|q:ImVec2,r:ImVec2,w:f32|ImVec2::new(q.x+(r.x-q.x)*w,q.y+(r.y-q.y)*w);
     // Short sweep from the last physical pose. Reject a teleport or
     // camera cut. The two blade edges never span the whole screen.
@@ -345,9 +359,27 @@ fn draw_radiance23(dl:&DrawList,size:ImVec2,scale:f32,vis:&[f32;9]) {
         let dist=(d.x-b.x).abs().max((d.y-b.y).abs());
         if dist>scale && dist<1.5*len && (a.x-c.x).abs()+(a.y-c.y).abs()<0.88*len {
             radiance23_drawn[5].fetch_add(1,Ordering::Relaxed);
-            for j in 1..=12 {
+            // Connect consecutive tip positions on the sweep, with both
+            // ends fixed to this weapon. Never continue it through occlusion.
+            let mut last=b;
+            let bow=((b.x-a.x)*(d.y-c.y)-(b.y-a.y)*(d.x-c.x))/(len*len);
+            let visibility=vis[8].min(vis[7])*gain;
+            for j in 1..=13 {
                 let k=j as f32/13.0;
                 let p=mix(a,c,k);let q=mix(b,d,k);
+                let bend=0.48*k*(1.0-k)*bow.clamp(-1.0,1.0);
+                let edge=ImVec2::new(q.x+(d.y-b.y)*bend,q.y-(d.x-b.x)*bend);
+                let dx=edge.x-last.x;let dy=edge.y-last.y;
+                let length=dx.abs().max(dy.abs())+0.414*dx.abs().min(dy.abs());
+                if length>0.3*scale && visibility>0.025 && dist>6.0*scale {
+                    let mid=mix(edge,last,0.5);
+                    let axis=ImVec2::new(dx/length,dy/length);
+                    let alpha=visibility*(1.0-0.85*k);
+                    streak(dl,mid,axis,length*1.22,unit*4.7,0.0,(255,92,53,(105.0*alpha)as u8));
+                    streak(dl,mid,axis,length*0.94,unit*1.36,0.0,(255,230,186,(199.0*alpha)as u8));
+                }
+                last=edge;
+                if j==13{break;}
                 let rx=q.x-p.x;let ry=q.y-p.y;
                 let span=rx.abs().max(ry.abs())+rx.abs().min(ry.abs())*0.414;
                 if span<6.0*scale {continue;}
@@ -360,27 +392,31 @@ fn draw_radiance23(dl:&DrawList,size:ImVec2,scale:f32,vis:&[f32;9]) {
             }
         }
     }
-    // Cross-fade the three bands of the curved blade from peach
-    // outlines to a bright centre on the draw.
+    // Share section centers with the texture. The two faces meet at each
+    // sample, including the tip; no extrapolation beyond the fitted mesh.
     let width=unit*if cut {3.15} else {1.65};
-    for i in 0..12 {
-        let u=(i as f32+0.5)/12.0;
-        let slope=4.0*bend*(1.0-2.0*u)/len;
-        let axis=ImVec2::new(v.x+z.x*slope,v.y+z.y*slope);
+    let vertex=|j:usize,w:f32| {
+        let u=j as f32*0.125;
         let taper=1.0-0.58*smooth((u-0.78)/0.22);
-        let w=width*taper;
-        let k=(u*8.0) as usize;
-        let g=gain*(if cut{0.84}else{0.42})*(0.74+u*0.16)*(vis[k]+(vis[k+1]-vis[k])*(u*8.0-k as f32));
-        let p=xy(u,0.0);
-        for (r,alpha) in [(6.0,19.0),(3.2,36.0),(1.7,77.0)] {
-            lens(dl,p,axis,len*0.082,w*r,(255,139,119,(alpha*g) as u8));
+        let local=(width*taper).min(rail.widths[j]*0.78+0.26*unit);
+        xy(u,w*local)
+    };
+    for j in 0..8 {
+        let u=(j as f32+0.5)*0.125;
+        let g=gain*(if cut{0.84}else{0.42})*(0.74+u*0.16)*vis[j].min(vis[j+1]);
+        if g<=0.001 {continue;}
+        let strip=|lo:f32,hi:f32,c:u32| {
+            crate::fill_overlay_polygon(dl,&[vertex(j,lo),vertex(j+1,lo),
+                vertex(j+1,hi),vertex(j,hi)],c);
+        };
+        for (r,alpha) in [(5.0,11.0),(3.0,23.0),(1.55,54.0)] {
+            strip(-r,r,color(255,139,119,(alpha*g) as u8));
         }
-        for sign in [-1.0,1.0] {
-            lens(dl,xy(u,w*sign*0.83),axis,len*0.075,w*0.48,
-                (255,220,198,(190.0*g) as u8));
+        for side in [-0.82,0.82] {
+            strip(side-0.26,side+0.26,color(255,220,198,(155.0*g) as u8));
         }
-        lens(dl,p,axis,len*0.077,w*0.89,(255,244,228,
-            (g*if cut {239.0} else {75.0}) as u8));
+        strip(-0.58,0.58,color(255,244,228,
+              (g*if cut {200.0} else if active313 {112.0} else {72.0}) as u8));
     }
     // A soft asymmetric glow at the guard, a smaller violet glint
     // and drifting grains. No ring. The guard follows the blade in 3D.
@@ -400,6 +436,23 @@ fn draw_radiance23(dl:&DrawList,size:ImVec2,scale:f32,vis:&[f32;9]) {
     let axis279=ImVec2::new(hx/hl,hy/hl);
     let grip=|u:f32,h:f32| ImVec2::new(anchor.x-hx*u-axis279.y*h*unit,anchor.y-hy*u+axis279.x*h*unit);
     let core=grip(0.08,0.0);
+    if active313 && flare>0.0 && vis[0]>0.0 {
+        let flash=flare*vis[0]*gain;
+        for j in (1..=6).rev(){
+            let r=j as f32*unit;
+            lens(dl,core,v,6.8*r,4.8*r,(255,190,121,(flash*39.0) as u8));
+            lens(dl,core,v,4.2*r,2.6*r,(255,249,216,(flash*66.0) as u8));
+        }
+        let mut dir=v;
+        for j in 0..31 {
+            dir=ImVec2::new(-0.73737*dir.x-0.67549*dir.y,0.67549*dir.x-0.73737*dir.y);
+            let k=((j*19+7)%31)as f32/31.0;
+            let r=unit*(5.0+(1.0-flare*flare)*(23.0+51.0*k));
+            let p=ImVec2::new(core.x+r*dir.x,core.y+r*dir.y);
+            lens(dl,p,dir,unit*(0.95+3.5*flare*k),unit*(0.48+0.43*k),
+                 (255,219,148,(flash*(116.0+137.0*k))as u8));
+        }
+    }
     let heat=gain*vis[0]*(0.88+0.41*pulse+0.73*flare)*if cut {0.6} else {1.0};
     let pull=if phase==4 {smooth((f-2.5)/5.0)}else{0.0};
     let focus=heat*(if cut{0.30}else{0.93+0.32*pull});
@@ -535,7 +588,7 @@ fn draw_flash24(dl:&DrawList,size:ImVec2) {
             color(255,235,202,alpha as u8));}
     };
     let warm=0.87*(1.0-smooth((age-0.028)/0.12))+0.97*smooth((age-0.094)/0.074)*(1.0-smooth((age-0.18)/0.13));
-    let open=smooth((age-0.151)/0.089);
+    let open=smooth((age-0.118)/0.104);
     let after=1.0-smooth((age-0.259)/0.184);
     let peak=open*(1.0-smooth((age-0.253)/0.101));
     let gain=open*after*tune32(CORE32);
@@ -565,7 +618,7 @@ fn draw_flash24(dl:&DrawList,size:ImVec2) {
     // Early short hot edge at the collision, before the longer sweep.
     let ignite=smooth(age/0.035)*(1.0-smooth((age-0.05)/0.078));
     if ignite>0.0 {
-        let short=ImVec2::new(axis.x*0.87-axis.y*0.49,axis.y*0.87+axis.x*0.49);
+        let short=axis;
         let pos=ImVec2::new(center.x+radius*0.14*short.x,center.y+radius*0.14*short.y);
         for i in (1..=16).rev(){
             let s=i as f32/16.0;
@@ -602,9 +655,9 @@ fn draw_flash24(dl:&DrawList,size:ImVec2) {
     }
     if gain>0.012 {
         let crest=smooth((age-0.177)/0.054)*(1.0-smooth((age-0.244)/0.042));
-        let width=px*(0.91+20.9*peak+2.97*gain+3.33*crest);
+        let width=px*(0.91+30.8*peak+3.55*gain+3.85*crest);
         let o=shift(reach*(-0.092+0.18*smooth((age-0.17)/0.21)),0.0);
-        // Two soft lobes, with a narrower lavender edge above and a
+        // Two soft lobes, with a narrow coral edge above and a
         // warmer, rounded end below. They do not change the inner white.
         let halo=gain*(0.52+0.48*bloom);
         for j in (1..=20).rev(){
@@ -616,10 +669,10 @@ fn draw_flash24(dl:&DrawList,size:ImVec2) {
             lens(dl,shift(0.64*reach,0.0),axis,reach*(0.255+0.165*u),
                 width*(0.88+1.49*u)+spread,(255,216,184,(halo*(1.0+16.0*k)) as u8));
             lens(dl,shift(-0.44*reach,0.23*width),axis,reach*(0.13+0.19*u),
-                width*(0.59+1.29*u)+spread,(230,166,254,(halo*(1.0+12.0*k)) as u8));
+                width*(0.59+1.29*u)+spread,(255,155,116,(halo*(1.0+12.0*k)) as u8));
         }
         // Overlap translucent, tapered contours. The lower third blooms
-        // wider and warmer, with a short violet fringe above the center.
+        // wider and warmer, with a short red fringe above the center.
         for i in (1..=32).rev(){
             let u=i as f32/32.0;
             let v=1.0-u;
@@ -628,7 +681,7 @@ fn draw_flash24(dl:&DrawList,size:ImVec2) {
                 (255,(239.0-79.0*u) as u8,(235.0-86.0*u) as u8,alpha as u8));
             if i%2==0 {
                 lens(dl,shift(-reach*0.43,-width*0.08),axis,reach*(0.16+0.21*u),width*(0.75+1.48*u),
-                     (209,137,255,(gain*(3.0+27.0*v*v)) as u8));
+                     (255,106,80,(gain*(3.0+27.0*v*v)) as u8));
                 lens(dl,shift(reach*0.53,0.0),axis,reach*(0.33+0.16*u),width*(0.46+1.78*u),
                      (255,202,185,(gain*(4.0+24.0*v*v)) as u8));
             }
@@ -1704,7 +1757,12 @@ fn draw35(dl:&DrawList,size:ImVec2){
             let rand=|i:u32|{let mut z=i.wrapping_mul(2654435761)^seed.wrapping_mul(2246822519);z^=z>>16;z=z.wrapping_mul(2246822519);(z>>16)as f32/65535.0};
             if parry {
                 // Offset only. Follow the projected sweep, tapering the hot core before the spray.
-                let hot=smooth(1.0-(ms-52.0)/164.0);
+                // An accepted parry can overlap the first strike. Keep the
+                // continuous cut visible without restarting its full exposure.
+                let linked=(pair>>49)&1!=0;
+                // The base contact is already fading at success. Sustain its projected axis
+                // across the first recoil without replaying the initial strike.
+                let hot=if linked{0.69*smooth(1.0-(ms-28.0)/166.0)}else{smooth(1.0-(ms-52.0)/164.0)};
                 let held=(pair>>48)&1!=0;
                 let life=if held{540.0}else{440.0};
                 let t=(ms/296.0).min(1.0);
@@ -1712,10 +1770,13 @@ fn draw35(dl:&DrawList,size:ImVec2){
                 after115[2].store(held as u32,Ordering::Relaxed);
                 after115[3].store(seed,Ordering::Relaxed);
                 after115[0].fetch_add(1,Ordering::Relaxed);
-                let slope=if axis.x.abs()<0.45{ImVec2::new(0.84,0.54)}else{ImVec2::new(axis.x.abs(),axis.y.abs())};
+                let slope=if linked{axis}else if axis.x.abs()<0.45{ImVec2::new(0.84,0.54)}else{ImVec2::new(axis.x.abs(),axis.y.abs())};
                 let gain=0.92+0.08*smooth(ms/42.0);
+                // Lengthen the longitudinal highlight only on the joined hit.
+                // Let it settle back to the original envelope as the core dies.
+                let reach322=if linked{1.0+(if held{0.50}else{0.44})*(1.0-smooth((ms-70.0)/118.0))}else{1.0};
                 // Layer the diffuse shoulder behind the blade, easing out both in radius and time.
-                let haze=smooth(1.0-(ms-48.0)/(if held{395.0}else{315.0}));
+                let haze=smooth(1.0-(ms-28.0)/(if held{265.0}else{235.0}));
                 // Keep the held exit's fill independent of the narrow blade and distant grains.
                 let fill=if held{
                     0.74*smooth((ms-65.0)/92.0)*smooth((410.0-ms)/193.0)
@@ -1726,21 +1787,21 @@ fn draw35(dl:&DrawList,size:ImVec2){
                 // Fade the diffuse shoulder independently of the blade.
                 let shoulder=if held{0.0}else{smooth((ms-174.0)/111.0)*smooth((437.0-ms)/126.0)};
                 if haze>0.001 || late>0.001 || shoulder>0.001 {
-                    let drift=0.94+0.16*smooth(ms/124.0);
+                    let drift=(0.94+0.16*smooth(ms/124.0))*if linked{1.0+0.18*haze}else{1.0};
                     // Only the narrow sheath-release streak should retire before the diffuse glow.
                     let trim=if held{smooth((ms-112.0)/178.0)}else{0.0};
                     for j in 0..28 {
                         let k=(j as f32+0.5)/28.0;
                         let w=1.0-k;
-                        let a=haze*(1.5+18.0*smooth(k))+fill*(0.85+4.2*smooth(k))+late*(0.95+2.45*smooth(k))+shoulder*(2.35+5.85*smooth(k));
-                        lens(dl,center,slope,size*drift*(410.0-245.0*k+24.0*fill),size*drift*(327.0-211.0*k+22.0*fill),
+                        let a=haze*(0.6+7.5*smooth(k))+fill*(0.47+2.0*k)+late*(0.28+1.3*k)+shoulder*(0.63+2.0*k);
+                        lens(dl,center,slope,size*drift*(375.0-225.0*k+18.0*fill),size*drift*(212.0-148.0*k+14.0*fill),
                             (255,(225.0+15.0*k+9.0*fill)as u8,(190.0+24.0*k+13.0*fill)as u8,a as u8));
-                        lens(dl,center,slope,size*gain*(508.0-192.0*k)*(1.0-0.29*trim),size*(21.0+125.0*w*w)*(0.32+0.68*haze),
-                            (255,(190.0+61.0*k)as u8,(164.0+73.0*k)as u8,(haze*(1.0-0.78*trim)*(2.0+49.0*k*k))as u8));
+                        lens(dl,center,slope,size*gain*(1.0+0.78*(reach322-1.0))*(508.0-192.0*k)*(1.0-0.29*trim),size*(21.0+125.0*w*w)*(0.32+0.68*haze),
+                            (255,(190.0+61.0*k)as u8,(164.0+73.0*k)as u8,(haze*(1.0-0.78*trim)*(2.0+49.0*k*k)*if linked{0.54}else{0.95})as u8));
                     }
                 }
                 // Add independent fast flecks so the old mid-distance grains stay in place.
-                let extra=smooth((ms-38.0)/62.0);
+                let extra=if linked{smooth((ms-10.0)/66.0)}else{smooth((ms-38.0)/62.0)};
                 if extra>0.0 {
                     let n=396u32;
                     for j in 0..n {
@@ -1749,7 +1810,12 @@ fn draw35(dl:&DrawList,size:ImVec2){
                         let x=rand(5200+j*6)*2.0-1.0;
                         let y=rand(5201+j*6)*2.0-1.0;
                         let d=x.abs().max(y.abs())+0.414*x.abs().min(y.abs())+0.0001;
-                        let v=ImVec2::new(x/d,y/d);
+                        // Irregular spray biased along the slash, keeping part of
+                        // the scatter isotropic. Apply the same vector to trails.
+                        let side=if linked{0.64+0.44*rand(21000+j)}else{0.45+0.55*rand(21000+j)};
+                        let v=if j%3==0{ImVec2::new(x/d,y/d)}else{
+                            ImVec2::new((1.16*x*slope.x-y*side*slope.y)/d,(1.16*x*slope.y+y*side*slope.x)/d)
+                        };
                         let k=rand(5202+j*6);
                         let h=rand(5203+j*6);
                         let g=rand(5204+j*6);
@@ -1781,13 +1847,19 @@ fn draw35(dl:&DrawList,size:ImVec2){
                         let keep=smooth(late_age/125.0);
                         let tip_light=base+keep*base*(1.0-base)*(2.0-base);
                         let ember=if held{0.0}else{release*bright*tip_light};
-                        let alpha=alpha.max(sustain).max(grain).max(ember*(0.86+0.14*g));
+                        let alpha=alpha.max(sustain).max(grain).max(ember*(0.86+0.14*g))*(0.51+0.49*rand(28000+j));
                         if alpha<0.02{continue;}
                         let u=time*(2.0-time);
-                        let r=if j>=316{96.0+91.0*h+(237.0+148.0*k)*u}
-                              else if far{125.0+105.0*h+(211.0+182.0*k)*u}
+                        let r=if j>=316{55.0+132.0*h+(237.0+148.0*k)*u}
+                              else if far{51.0+158.0*h+(211.0+182.0*k)*u}
                               else if held{82.0+82.0*h+(90.0+111.0*k)*u}
                               else{59.0+91.0*h+(94.0+120.0*k)*u};
+                        // Preserve high-speed sparks while giving the slower chips a
+                        // range of launch radii. Carry that speed into motion blur.
+                        // Move a fraction of the dense inner spray out along its existing ray.
+                        // Scale particle and trail together. Keep late embers on their original clocks.
+                        let speed=if far && j%4==0{1.04}else if linked{0.24+0.95*rand(23000+j)}else{0.13+0.95*rand(23000+j)};
+                        let r=r*speed;
                         let slip=(g-0.5)*48.0;
                         let drop=15.0+35.0*k;
                         let p=ImVec2::new(center.x+v.x*r*size+size*coast*coast*slip,center.y+size*(v.y*r+time*time*(29.0+35.0*h)+coast*coast*drop));
@@ -1799,7 +1871,7 @@ fn draw35(dl:&DrawList,size:ImVec2){
                                       else if held{90.0+111.0*k}else{94.0+120.0*k};
                             let exposure=(28.0+25.0*g)*smooth((ms-35.0)/65.0)*(1.0-0.42*fine);
                             let old=(time-exposure/span).max(0.0);
-                            let dr=reach*(u-old*(2.0-old));
+                            let dr=reach*speed*(u-old*(2.0-old));
                             let prior=flight(ms-exposure);
                             let delta=if held{0.0}else{coast*coast-prior*prior};
                             let dx=size*v.x*dr+size*delta*slip;
@@ -1839,7 +1911,8 @@ fn draw35(dl:&DrawList,size:ImVec2){
                     let x=rand(810+4*j)*2.0-1.0;
                     let y=rand(811+4*j)*2.0-1.0;
                     let d=x.abs().max(y.abs())+0.414*x.abs().min(y.abs())+0.0001;
-                    let v=ImVec2::new(x/d,y/d);
+                    let across=y*(0.48+0.62*rand(25000+j));
+                    let v=ImVec2::new((x*slope.x-across*slope.y)/d,(x*slope.y+across*slope.x)/d);
                     let k=rand(812+4*j);
                     let h=rand(813+4*j);
                     let outer=j>=138;
@@ -1856,8 +1929,9 @@ fn draw35(dl:&DrawList,size:ImVec2){
                                 +spread*(148.0*flight*flight-32.0))
                         }
                     }else{size*((26.0+55.0*h)+(134.0+184.0*k)*t*(2.0-t))};
-                    let p=ImVec2::new(center.x+v.x*r,center.y+v.y*r+size*28.0*t*t);
-                    let f=smooth(1.0-t)*(0.51+0.49*k);
+                    let r=r*(0.12+0.99*rand(26000+j));
+                    let p=ImVec2::new(center.x+v.x*r,center.y+v.y*r+size*(18.0+49.0*rand(27000+j))*t*t);
+                    let f=smooth(1.0-t)*(0.42+0.58*k);
                     if outer {
                         // Short, bright airborne flecks interspersed with slower, dimmer grains.
                         let g=rand(2600+j);
@@ -1887,7 +1961,7 @@ fn draw35(dl:&DrawList,size:ImVec2){
                     // Draw the bright center last so translucent gold cannot tint the blade brown.
                     for j in 0..10 {
                         let k=j as f32/9.0;
-                        lens(dl,center,slope,size*gain*(461.0-111.0*k),size*hot*(76.0-57.0*k),
+                        lens(dl,center,slope,size*gain*reach322*(461.0-111.0*k)*if linked{0.96}else{1.0},size*hot*(76.0-57.0*k),
                             (255,(209.0+45.0*k) as u8,(192.0+54.0*k) as u8,(hot*(19.0+129.0*k*k))as u8));
                     }
                 }
@@ -2010,7 +2084,117 @@ fn draw35(dl:&DrawList,size:ImVec2){
 }
 
 #[cfg(ml_recomp_runtime)]
-fn coat266(dl:&DrawList,size:ImVec2,scale:f32,vis:&mut [f32;9],rail:&mut Option<Rail281>){
+fn feather321(vis:&mut [f32;9],edge:bool){
+    // Only attenuate on the visible side of a silhouette. Never illuminate
+    // a hidden sample or bridge two disjoint patches with a continuous strip.
+    let old=*vis;
+    for j in 0..9 {
+        if old[j]<=0.0 {continue;}
+        let mut lo=j;
+        let mut hi=j;
+        while lo>0 && old[lo-1]>0.1 {lo-=1;}
+        while hi<8 && old[hi+1]>0.1 {hi+=1;}
+        let cut_l=lo>0;
+        let cut_r=hi<8;
+        if !cut_l && !cut_r {continue;}
+        // Two attenuations used to multiply even on short visible spans.
+        // Preserve the covered section at zero, soften only the visible lip.
+        if edge {
+            let lip=if (cut_l && j==lo)||(cut_r && j==hi){0.69}else{1.0};
+            let span=if cut_l && cut_r {smooth((hi-lo)as f32/3.5)}else{1.0};
+            vis[j]=old[j]*lip*span;
+            continue;
+        }
+        let mut gain=1.0f32;
+        if cut_l {gain*=smooth((j-lo)as f32*0.46+0.34);}
+        if cut_r {gain*=smooth((hi-j)as f32*0.46+0.34);}
+        if cut_l && cut_r {gain*=smooth((hi-lo)as f32/5.0);}
+        vis[j]=old[j]*gain;
+    }
+}
+
+#[cfg(ml_recomp_runtime)]
+fn warmth320(dl:&DrawList,p:&[ImVec2;9],w:&[f32;9],vis:&[f32;9],scale:f32,frame:f32,sheath:bool,free:bool){
+    let dx=p[8].x-p[0].x;let dy=p[8].y-p[0].y;
+    let mut len=dx.abs().max(dy.abs());
+    if !(len>9.0*scale && len<1000.0*scale) {return;}
+    for _ in 0..3 {len=0.5*(len+(dx*dx+dy*dy)/len);}
+    let nx= -dy/len;let ny=dx/len;
+    let unit=(len/162.0).clamp(0.42*scale,1.58*scale);
+    let fade=1.0-smooth((frame-23.0)/11.0);
+    let attack=if free {smooth((frame-5.0)/5.5)}else{smooth((frame-2.0)/5.0)};
+    let light=fade*attack*smooth((len/scale-9.0)/21.0);
+    if light<0.003 {return;}
+    // Keep the sheath lip distinct from the grip and avoid filling its dark lacquer.
+    // All strips share the actual nine points. There is no previous-frame fallback.
+    for i in 0..8 {
+        let span=((p[i+1].x-p[i].x)*dx+(p[i+1].y-p[i].y)*dy)/len;
+        if !(span>0.1*unit && span<0.46*len+2.0*unit) {continue;}
+        let u=(i as f32+0.5)*0.125;
+        let wave=1.0-smooth(((frame-9.0)*0.073-u).abs()*2.6);
+        let mask=vis[i].min(vis[i+1]).clamp(0.0,1.0);
+        let gain=mask*light*(0.87+0.13*wave)*if i==0 {0.73}else{1.0};
+        if gain<0.006 {continue;}
+        let strip=|lo:f32,hi:f32,rgb:(u8,u8,u8),alpha:f32| {
+            let a=(gain*alpha) as u8;
+            if a<2 {return;}
+            let v=|j:usize,k:f32|{
+                let radial=if sheath {w[j].clamp(1.6*unit,13.0*unit)}
+                    else{(w[j]*0.89+0.32*unit).clamp(0.35*unit,5.2*unit)};
+                ImVec2::new(p[j].x+nx*k*radial,p[j].y+ny*k*radial)
+            };
+            crate::fill_overlay_polygon(dl,&[v(i,lo),v(i+1,lo),v(i+1,hi),v(i,hi)],color(rgb.0,rgb.1,rgb.2,a));
+        };
+        if sheath {
+            strip(-1.50,1.50,(255,147,99),30.0);
+            strip(-1.10,1.10,(255,157,107),42.0);
+            for side in [-0.80,0.80] {
+                strip(side-0.30,side+0.30,(255,172,120),94.0);
+                strip(side-0.16,side+0.16,(255,241,221),220.0);
+            }
+        }else{
+            let hold=smooth((frame-10.0)/8.0);
+            strip(-1.74,1.74,(255,158,97),29.0);
+            strip(-1.07,1.07,(255,196,132),63.0+hold*28.0);
+            strip(-0.73,0.73,(255,230,193),98.0+hold*57.0);
+            strip(-0.37,0.37,(255,251,233),129.0+hold*86.0);
+        }
+    }
+}
+
+#[cfg(ml_recomp_runtime)]
+fn sheath320(dl:&DrawList,size:ImVec2,scale:f32,key:u64){
+    let mut p=[ImVec2::new(0.0,0.0);9];let mut x=p;let mut y=p;
+    let mut vis=[0.0;9];
+    for i in 0..9 {
+        let a=take32(&LAYERS[1560+2*i],Ordering::Relaxed);
+        let b=take32(&LAYERS[1561+2*i],Ordering::Relaxed);
+        if a==0 || b==0 || a>>48!=key>>48 || b>>48!=key>>48 {return;}
+        vis[i]=(((b>>24)&511) as f32-1.0)/255.0;
+        p[i]=point(a as u32,size);x[i]=point((a>>24) as u32,size);y[i]=point(b as u32,size);
+    }
+    feather321(&mut vis,false);
+    let dx=p[8].x-p[0].x;let dy=p[8].y-p[0].y;
+    let mut len=dx.abs().max(dy.abs());
+    if !(len>9.0*scale && len<size.y*1.25) {return;}
+    for _ in 0..3 {len=0.5*(len+(dx*dx+dy*dy)/len);}
+    let unit=(len/162.0).clamp(0.42*scale,1.58*scale);
+    let mut w=[0.0;9];
+    for i in 0..9 {
+        let project=|q:ImVec2| ((q.y-p[i].y)*dx-(q.x-p[i].x)*dy).abs()/len;
+        let a=project(x[i]);let b=project(y[i]);
+        w[i]=(a.max(b)+0.25*a.min(b)+0.42*unit).clamp(1.6*unit,13.0*unit);
+        if i>0 && (p[i].x-p[i-1].x).abs().max((p[i].y-p[i-1].y).abs())>len*0.46+3.0*unit {return;}
+    }
+    w[0]=w[0].min(w[1]);w[8]=w[8].clamp(0.60*w[7],w[7]);
+    let raw=w;
+    for i in 1..8 { w[i]=0.19*(raw[i-1]+raw[i+1])+0.62*raw[i]; }
+    warmth320(dl,&p,&w,&vis,scale,((key>>32)&65535) as f32/16.0,true,true);
+}
+
+
+#[cfg(ml_recomp_runtime)]
+fn coat266(dl:&DrawList,size:ImVec2,scale:f32,vis:&mut [f32;9],rail:&mut Option<Rail281>,glow:&mut Option<Rail281>){
     let key=take32(&LAYERS[1495],Ordering::Acquire);
     if key==0{return;}
     let mode=((key>>24)&255) as u32-1;
@@ -2023,6 +2207,13 @@ fn coat266(dl:&DrawList,size:ImVec2,scale:f32,vis:&mut [f32;9],rail:&mut Option<
         if a==0||b==0||a>>48!=key>>48||b>>48!=key>>48{return;}
         vis[i]=(((b>>24)&511) as f32-1.0)/255.0;
         p[i]=point(a as u32,size);x[i]=point((a>>24) as u32,size);y[i]=point(b as u32,size);
+    }
+    // A foreshortened sword does not make the separate sheath disappear.
+    // Consume its current stamped rail before rejecting a short or folded blade.
+    let dual320=(key&0xffffff)==94 && mode&8!=0;
+    if dual320 {feather321(vis,!closed);}
+    if dual320 && !closed && mode&16!=0 {
+        sheath320(dl,size,scale,key);
     }
     let dx=p[8].x-p[0].x;let dy=p[8].y-p[0].y;
     let mut len=dx.abs().max(dy.abs());
@@ -2054,17 +2245,24 @@ fn coat266(dl:&DrawList,size:ImVec2,scale:f32,vis:&mut [f32;9],rail:&mut Option<
         }
         return;
     }
+    let slot281=(key&0xffffff) as u32-1;
+    let ignition=matches!(slot281,79|230|93);
     let mut w=[0.0;9];
     let project=|a:ImVec2,b:ImVec2|((a.x-b.x)*nx+(a.y-b.y)*ny).abs();
     for i in 0..9 {
         let a=project(x[i],p[i]);let b=project(y[i],p[i]);
         w[i]=(a.max(b)+0.42*a.min(b)+1.4*unit).clamp(2.6*unit,21.0*unit);
-        if i>0 && (p[i].x-p[i-1].x)*dx+(p[i].y-p[i-1].y)*dy<0.0{return;}
+        if i>0 {
+            let sx=p[i].x-p[i-1].x;let sy=p[i].y-p[i-1].y;
+            // A foreshortened curved tip can turn back on screen at draw.
+            // Permit small reversals only. Reject a real projection discontinuity.
+            if sx*dx+sy*dy<0.0 && (!ignition || sx.abs().max(sy.abs())>0.37*len+3.0*unit) {return;}
+        }
     }
     // Smooth sparse vertex bins along the blade. Fix the guard and tip.
     let chord=|i:usize| (p[i].x-p[0].x)*nx+(p[i].y-p[0].y)*ny;
     let bend=((chord(2)+chord(3)+chord(4)+chord(5)+chord(6))*0.215).clamp(-0.095*len,0.095*len);
-    let slot281=(key&0xffffff) as u32-1;
+
     let chase=!closed && matches!(slot281,94|96);
     let orig=p;
     for i in 1..8{
@@ -2087,7 +2285,7 @@ fn coat266(dl:&DrawList,size:ImVec2,scale:f32,vis:&mut [f32;9],rail:&mut Option<
             let l=orig[i-1];let c=orig[i];let r=orig[i+1];
             let dl=((c.x-l.x)*dx+(c.y-l.y)*dy)/len;
             let dr=((r.x-c.x)*dx+(r.y-c.y)*dy)/len;
-            let t=dl/(dl+dr).max(0.001);
+            let t=if ignition && (dl<0.0 || dr<0.0){0.5}else{dl/(dl+dr).max(0.001)};
             let offset=((l.x+(r.x-l.x)*t-c.x)*nx+(l.y+(r.y-l.y)*t-c.y)*ny).clamp(-0.046*len,0.046*len);
             p[i]=ImVec2::new(c.x+nx*offset*0.52,c.y+ny*offset*0.52);
             let support=spans[i-1]+(spans[i+1]-spans[i-1])*t;
@@ -2110,6 +2308,12 @@ fn coat266(dl:&DrawList,size:ImVec2,scale:f32,vis:&mut [f32;9],rail:&mut Option<
         w[7]=w[7].min(w[6]*0.84);
         w[8]=w[8].min(w[7]*0.20);
         *rail=Some(Rail281{fork:false,slot:slot281,points:p,widths:w});
+    }
+    if ignition {
+        // Preserve perspective spacing on seated weapons, too. An equal
+        // spacing parabola can move a glint onto the background.
+        p=orig;
+        *glow=Some(Rail281{fork:false,slot:slot281,points:p,widths:w});
     }
     // Each transverse sample belongs to the same view and weapon pose.
     // Reflect the highlight toward the convex face. At grazing angles blend
@@ -2151,6 +2355,63 @@ fn coat266(dl:&DrawList,size:ImVec2,scale:f32,vis:&mut [f32;9],rail:&mut Option<
                 color(255,255,255,(amount*g*255.0)as u8))}
         }
     }
+    // Live projected cross sections only. Keep the closed sheath, offset
+    // reaction and the separate 109 multi-hit sweep on their own tracks.
+    if !closed && matches!(slot281,112|113|94|96|100) {
+        let power=match slot281 {
+            112|113 => 0.46*smooth((frame-8.0)/13.0),
+            94 => 0.46+0.54*smooth(frame/14.0),
+            96 => 1.0-smooth((frame-22.0)/16.0),
+            _ => 1.0-smooth((frame-7.0)/9.0)
+        }*smooth((len-11.0*scale)/(39.0*scale));
+        let phase=match slot281 {112|113=>frame,94=>frame+22.0,_=>frame+94.0};
+        let pulse=1.0-smooth(((phase%13.0)-6.5).abs()/6.5);
+        for j in 0..8 {
+            let k=power*vis[j].min(vis[j+1]).clamp(0.0,1.0);
+            let span=((p[j+1].x-p[j].x)*dx+(p[j+1].y-p[j].y)*dy)/len;
+            if k<0.01 || span<0.2*unit || span>0.45*len+unit {continue;}
+            // Keep the inner band continuous and let the bloom taper at both ends.
+            let at=|i:usize,h:f32| {
+                let r=if i==8 {0.38*unit}else{
+                    (w[i]*1.03+1.8*unit).clamp(3.6*unit,7.6*unit)*if i==0 {0.70}else{1.0}
+                };
+                ImVec2::new(p[i].x+nx*r*h,p[i].y+ny*r*h)
+            };
+            for (r,g,b,c,h) in [(255,105,48,20.0,3.1),(255,152,79,48.0,2.0),
+                (255,189,105,85.0,1.34),(255,205,133,147.0,0.99),
+                (255,246,212,215.0,0.64),(255,253,239,194.0,0.32)]{
+                let v=[at(j,-h),at(j+1,-h),at(j+1,h),at(j,h)];
+                crate::fill_overlay_polygon(dl,&v,color(r,g,b,(k*c*(0.93+0.07*pulse))as u8));
+            }
+        }
+        // The root is the guard end of this weapon, not a fixed screen point.
+        // Two staggered blue-violet streamers run out from the hand.
+        let grip=power*vis[0].min(vis[1]).clamp(0.0,1.0);
+        if grip>0.01 {
+            let dot=|along:f32,side:f32|ImVec2::new(
+                p[0].x+unit*(ny*along+nx*side),p[0].y+unit*(-nx*along+ny*side));
+            let facet=|x:ImVec2,y:ImVec2,h:f32,ink:u32|{
+                let v=|p:ImVec2,k:f32|ImVec2::new(p.x+k*nx*unit,p.y+k*ny*unit);
+                crate::fill_overlay_polygon(dl,&[v(x,-h),v(y,-h),v(y,h),v(x,h)],ink);
+            };
+            for side in [-1.0,1.0] {
+                let mut last=dot(-3.0,0.0);
+                for i in 1..=6 {
+                    let u=i as f32/6.0;
+                    let z=1.0-(((phase*0.105+u*2.05+if side<0.0{0.35}else{0.0})%2.0)-1.0).abs();
+                    let next=dot(u*41.0,side*(3.5+12.0*z)*(1.0-0.55*u));
+                    let g=grip*(1.0-u*0.79)*(0.69+0.31*pulse);
+                    facet(last,next,6.8,color(101,88,255,(g*91.0)as u8));
+                    facet(last,next,3.1,color(170,141,255,(g*178.0)as u8));
+                    facet(last,next,1.23,color(236,226,255,(g*255.0)as u8));
+                    last=next;
+                }
+            }
+        }
+    }
+    if dual320 {
+        warmth320(dl,&p,&w,vis,scale,frame,closed,false);
+    }
 }
 
 
@@ -2158,7 +2419,8 @@ pub fn draw(dl: &DrawList, size: ImVec2, scale: f32) {
     begin32(size,scale);
     #[cfg(ml_recomp_runtime)] let mut vis269=[1.0f32;9];
     #[cfg(ml_recomp_runtime)] let mut rail281=None;
-    #[cfg(ml_recomp_runtime)] coat266(dl,size,scale,&mut vis269,&mut rail281);
+    #[cfg(ml_recomp_runtime)] let mut glow315=None;
+    #[cfg(ml_recomp_runtime)] coat266(dl,size,scale,&mut vis269,&mut rail281,&mut glow315);
     #[cfg(ml_recomp_runtime)] draw_shared33(dl,size,scale,&rail281);
     #[cfg(ml_recomp_runtime)] draw35(dl,size);
     // Isolated QA only: cyan = weapon transform, magenta = posed bone,
@@ -2178,7 +2440,7 @@ pub fn draw(dl: &DrawList, size: ImVec2, scale: f32) {
     #[cfg(ml_recomp_runtime)]
     draw_parry_smoke(dl,size,scale);
     #[cfg(ml_recomp_runtime)]
-    draw_radiance23(dl,size,scale,&vis269);
+    draw_radiance23(dl,size,scale,&vis269,&glow315);
     #[cfg(ml_recomp_runtime)]
     draw_flash24(dl,size);
     #[cfg(ml_recomp_runtime)]
@@ -2274,7 +2536,7 @@ pub fn draw(dl: &DrawList, size: ImVec2, scale: f32) {
             // Both still shrink at distance. Direction, tip, and spark
             // positions remain driven by the projected world axes.
             let raw = span * 1.17;
-            let unit = (0.35*raw + 0.65*109.0*scale).min(1.62*raw).min(158.0*scale);
+            let unit = (0.35*raw + 0.65*109.0*scale).min(1.62*raw).min(158.0*scale)*1.18;
             let thickness = (0.20*raw + 0.80*129.0*scale).min(2.02*raw).min(148.0*scale) * 1.29;
             let pos = |x:f32,y:f32| ImVec2::new(start.x+unit*(axis.x*x-axis.y*y),
                                                    start.y+unit*(axis.y*x+axis.x*y));
@@ -2291,13 +2553,13 @@ pub fn draw(dl: &DrawList, size: ImVec2, scale: f32) {
                        (255,228,182,((flash*0.20+spray*0.38)*(2.0+48.0*w)) as u8));
             }
             // Fine, low-contrast filaments with independent break-up times.
-            for j in 0..84u32 {
+            for j in 0..123u32 {
                 let mut seed=(j+53).wrapping_mul(0x9e3779b9);
                 seed=(seed^(seed>>16)).wrapping_mul(2246822519);
                 let u=(seed&255) as f32/255.0;
                 let v=((seed>>8)&255) as f32/255.0;
                 let z=((seed>>16)&255) as f32/255.0;
-                let slope=(v-0.5)*if j%6==0 {1.73} else {0.80};
+                let slope=(v-0.5)*if j%4==0 {2.72} else {1.05};
                 let sign=if j%5<2 {-1.0} else {1.0};
                 let dir=ImVec2::new((axis.x-axis.y*slope)*sign,(axis.y+axis.x*slope)*sign);
                 let travel=(0.23+u*0.74)*(0.3+age*4.9);
@@ -2306,7 +2568,28 @@ pub fn draw(dl: &DrawList, size: ImVec2, scale: f32) {
                 let width=unit*(0.011+0.054*z);
                 let light=flash*(0.74+0.26*z)+spray*(if j%5<2 {0.23} else {0.69})*z;
                 streak(dl,at,dir,len*1.25,width*3.3,-0.18,(255,228,191,(light*14.0) as u8));
-                streak(dl,at,dir,len,width,-0.1,(255,248,231,(light*31.0) as u8));
+                streak(dl,at,dir,len*1.24,width*0.77,-0.1,(255,248,231,(light*57.0) as u8));
+            }
+            // Terminal contact only. Decelerating scatter retains the live world
+            // projection while the camera pulls out. No persistent screen anchors.
+            for j in 0..143u32 {
+                let mut a=(j+211).wrapping_mul(2654435761);
+                a=(a^(a>>16)).wrapping_mul(2246822519);
+                let r=|shift:u32|((a>>shift)&255)as f32/255.0;
+                let t=(age-0.045*r(24))/(0.28+0.265*r(0));
+                if t<=0.0 || t>=1.0 {continue;}
+                let x=if j%3==0 {-1.0}else{1.0};
+                let y=(r(8)-0.52)*if j%5==0{3.9}else{1.48};
+                let norm=1.0/(1.0+0.43*y.abs());
+                let travel=(0.48+2.44*r(16))*t*(1.93-0.93*t)*norm;
+                let mut at=pos(x*travel,y*travel);
+                at.y+=unit*(0.34*t*t-0.16*t);
+                let ray=ImVec2::new((axis.x*x-axis.y*y)*norm,(axis.y*x+axis.x*y)*norm+0.22*t);
+                let gain=smooth(t*9.0)*smooth((1.0-t)*1.8)*(0.53+0.47*r(24));
+                let l=unit*(0.022+0.108*r(12))*(1.0-0.74*t);
+                let w=scale*(0.62+0.82*r(5));
+                streak(dl,at,ray,l*1.6,w*2.65,0.23,(255,171,87,(101.0*gain)as u8));
+                streak(dl,at,ray,l,w,0.16,(255,239,190,(250.0*gain)as u8));
             }
             // Restore the hot core after the translucent filaments. A cooling
             // gold spray then separates from the body of the flash.

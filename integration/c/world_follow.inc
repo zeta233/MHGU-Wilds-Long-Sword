@@ -228,8 +228,9 @@ volatile u32 pursuit_light_suppression[2]; /* first cut sound path, duplicate im
 #if ML_ASCENDANCE_PROTOTYPE && ML_RECOMP_RUNTIME == 1
 typedef struct { unsigned owner,area,serial,src,id,target,held115;float born,x[3],axis[3];
     float last_clock,hurt_time;
-    unsigned last_sample;
+    unsigned last_sample,linked316;
 } Spark35;
+static unsigned match316(void *actor,Spark35 *s);
 volatile u32 finish105[12],gate106[8];
 static unsigned finish106_owned(void){
     return musou.demo_route&&musou.opening_path&&
@@ -264,6 +265,7 @@ static void contact35(void *target,const float *p,unsigned src,unsigned id){
     for(unsigned k=0;k<3;++k){
         s->x[k]=p[k];s->axis[k]=p[k]+(m?m[8+k]*40.f:(k?0.f:40.f));
     }
+    s->linked316=src==440 && match316(a,s);
 }
 #endif
 

@@ -528,6 +528,31 @@ static u32 world_view(void *out,void *camera)
             clamp_eye=frame_action=1;
         }
     }
+    if((lens242==10||lens242==11||lens242==12)&&(u16(a,MOTION)==0x500+41||u16(a,MOTION)==0x500+230)){
+        unsigned left=1;
+        const float *hand=((const float *(*)(void *,u32))(*(uptr **)a)[0x54/4])(a,8);
+        const float *opposite=((const float *(*)(void *,u32))(*(uptr **)a)[0x54/4])(a,12);
+        if(hand&&opposite){
+            float dx=opposite[12]-hand[12],dz=opposite[14]-hand[14];
+            float inv=1.f/att_sqrt(dx*dx+dz*dz+1.f);
+            float side=lens242==10?96.f:lens242==12?118.f:-98.f;
+            float back=lens242==10?12.f:32.f;
+            float delta[3]={(-dz*side-dx*back)*inv,lens242==10?-64.f:lens242==12?31.f:-38.f,(dx*side-dz*back)*inv};
+            if(u16(a,MOTION)==0x500+230&&real(a,FRAME)>32.f){
+                const void *w=(void *)(uptr)word(a,0x23a0);
+                if(w&&word(w,0x30)==(u32)(uptr)a){
+                    const float *m=(const float *)((uptr)w+0xb0);
+                    for(unsigned i=0;i<3;i++)delta[i]=-108.f*m[i]-28.f*m[4+i]+46.f*m[8+i];
+                }
+            }
+            for(unsigned i=0;i<3;i++){
+                float at=hand[12+i]+(left?5.79f:-5.79f)*hand[i]-2.86f*hand[4+i];
+                set_real(camera,0x40+4*i,at+delta[i]);
+                set_real(camera,0x60+4*i,at);
+            }
+            clamp_eye=frame_action=1;
+        }
+    }
     if(lens242>=4&&lens242<=6&&u16(a,MOTION)==0x500+94){
         const float *hand=((const float *(*)(void *,u32))(*(uptr **)a)[0x54/4])(a,12);
         if(hand){

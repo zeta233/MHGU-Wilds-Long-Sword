@@ -174,6 +174,22 @@ static unsigned off218(unsigned p){
 typedef struct {const void *model;unsigned gen,ok;float z,x[9],y[9],rx[9],ry[9];} Coat266;
 static Coat266 coat266[2];
 volatile u32 wrap266[16];
+#include "sections319.h"
+static unsigned planes319(const void *model,float z){
+    const char *s=(const char *)model+8;
+    static const struct {const char *name;float z;unsigned rows,n;} known[]={
+        {"weapon/w07/swo026/ken026",255.73f,6,861},{"weapon/w07/swo026/saya026",238.11f,4,184},
+        {"weapon/w07/swo128/ken128",265.04f,6,1059},{"weapon/w07/swo128/saya128",252.96f,4,650},
+        {"weapon/w07/swo123/ken123",266.89f,6,1168},{"weapon/w07/swo123/saya123",253.42f,3,691},
+        {"weapon/w07/swo170/ken170",235.87f,7,772},{"weapon/w07/swo170/saya170",243.51f,6,701}};
+    for(unsigned j=0;j<8;j++){
+        if(z<known[j].z-.10f||z>known[j].z+.10f||word(model,0x78)!=known[j].rows||!world_resource_path(s,known[j].name))continue;
+        const void *rows=(const void *)(uptr)word(model,0x74);unsigned count=0;
+        for(unsigned k=0;k<known[j].rows;k++)count+=u16(rows,48*k+2);
+        if(count==known[j].n)return j+1;
+    }
+    return 0;
+}
 static unsigned profile266(Coat266 *s,const void *r){
     if(s->model==r&&s->gen==bind_generation)return s->ok;
     s->model=r;s->gen=bind_generation;s->ok=0;
@@ -245,7 +261,90 @@ static unsigned companions274(void *actor,WWoundOccluder *out){
     }
     return n;
 }
-static void wrap_project266(void *a,unsigned view,void *cam){
+// Both parts use the same view, pose stamp, mesh rules and occluders.
+// Only the main rail owns the handle, slash history and gameplay-facing output.
+static unsigned sections320(void *a,unsigned view,Rail315 *rail,Coat266 *s,const float *m,
+        unsigned plane319,unsigned use,unsigned fork288,const char *path288,unsigned slot,
+        unsigned adj,const float *carry,WSurfaceVec eye,WWoundOccluder *zones,unsigned nz,
+        WWoundOccluder *pets,unsigned np,unsigned *mask,unsigned stamp,unsigned primary){
+    float (*b)[3]=rail->b,(*r)[3]=rail->r;
+    float prev323[3]={0};unsigned last323=0,prior323=0;
+    unsigned crop323=primary&&!fork288&&!use&&(slot==94||slot==96||slot==112||slot==113||slot==100);
+    unsigned base=primary?1477u:1560u;
+    for(unsigned i=0;i<9;i++){
+        float p[3],x[3],y[3],z=s->z*(i?i*.125f:.015f);
+        // Stock 131: sparse rows reverse the centre of the fifth and sixth
+        // bins. Interpolate only this measured pattern, not replacement meshes.
+        float cx=s->x[i],cy=s->y[i],rx=s->rx[i],ry=s->ry[i];
+        if(plane319&&i>0&&i<8){
+            const float *row=sections319[plane319-1][i-1];
+            cx=row[0];cy=row[1];rx=row[2];ry=row[3];
+        }
+        if((slot==79||slot==230||slot==93)&&!use&&(i==5||i==6)&&
+           s->z>241.f&&s->z<241.4f&&s->x[4]<-4.f&&s->x[5]>4.f&&s->x[6]<-3.f&&s->x[7]>7.f&&
+           world_resource_path(path288+8,"weapon/w07/swo131/ken131"))
+            cx=s->x[4]+(s->x[7]-s->x[4])*(i==5?.25f:.57f);
+        for(unsigned k=0;k<3;k++){
+            p[k]=m[12+k]-carry[k]+m[k]*cx+m[k+4]*cy+m[k+8]*z;
+            if(!(p[k]-real(a,0x40+4*k)>-550.f&&p[k]-real(a,0x40+4*k)<550.f))return 0;
+            x[k]=p[k]+m[k]*rx;y[k]=p[k]+m[k+4]*ry;
+        }
+        if(fork288){
+            /* 159 has a short central sleeve and two long exposed tines.
+               Send both projected rails instead of a single envelope. */
+            static const float tine[9]={0,6,8,9,20,19,17,15,12.5f};
+            for(unsigned k=0;k<3;++k){
+                p[k]=m[12+k]-carry[k]+m[4+k]*1.3f+m[8+k]*z*.985f;
+                x[k]=p[k]+m[k]*tine[i];y[k]=p[k]-m[k]*tine[i];
+            }
+        }
+        WSurfaceVec pt={p[0],p[1],p[2]};
+        float visible=wound_occlusion(pt,surface_sub(eye,pt),zones,nz,65535u);
+        if(np){
+            float cat=wound_occlusion(pt,surface_sub(eye,pt),pets,np,65535u);
+            if(cat<visible){visible=cat;*mask|=1u<<i;}
+        }
+        unsigned vis=(unsigned)(255.f*visible+.5f);
+        if(primary&&!(i%4))for(unsigned k=0;k<3;k++)rail->points[i/4][k]=p[k];
+        if(adj){project218(p,b,r);project218(x,b,r);project218(y,b,r);}
+        unsigned center=world_radiance_project(p,view,1),u=world_radiance_project(x,view,1),v=world_radiance_project(y,view,1);
+        /* Clip only the distal end. A lost tip must not discard the live
+           guard. Never substitute coordinates from an earlier frame. */
+        if(crop323&&i>=5&&last323&&(!center||!u||!v)){
+            unsigned edge=center;
+            if(!edge){
+                unsigned lx=last323&4095,ly=last323>>12;
+                if(lx>800&&lx<3295&&ly>800&&ly<3295)return 0;
+                float lo=0.f,hi=1.f;
+                for(unsigned j=0;j<6;j++){
+                    float t=.5f*(lo+hi),q[3];
+                    for(unsigned k=0;k<3;k++)q[k]=prev323[k]+t*(p[k]-prev323[k]);
+                    unsigned b323=world_radiance_project(q,view,1);
+                    if(b323){lo=t;edge=b323;}else hi=t;
+                }
+                if(!edge)edge=last323;
+            }
+            unsigned safe323=prior323<vis?prior323:vis;
+            for(unsigned j=i;j<9;j++){
+                ml_radiance_screen(base+j*2,edge,edge,stamp);
+                ml_radiance_screen(base+1+j*2,edge,1+(j==i?safe323:0),stamp);
+            }
+            wrap266[6]=rail->screen[2]=edge;
+            return 1;
+        }
+        if(!center||!u||!v)return 0;
+        if(crop323){
+            last323=center;prior323=vis;
+            for(unsigned k=0;k<3;k++)prev323[k]=p[k];
+        }
+        ml_radiance_screen(base+i*2,center,u,stamp);
+        ml_radiance_screen(base+1+i*2,v,1+vis,stamp);
+        if(primary&&(i==0||i==4||i==8))wrap266[4+i/4]=rail->screen[i/4]=center;
+    }
+    return 1;
+}
+
+static void wrap_project266(void *a,unsigned view,void *cam,Rail315 *rail){
     unsigned motion=u16(a,MOTION),slot=motion-0x500;
     if(u16(a,STATE)!=16||motion<0x500||motion>=0x700||!(byte(a,DRAWN)&1)||slot<=1)return;
     if(!pursuit_core_blade(a))return;
@@ -271,7 +370,9 @@ static void wrap_project266(void *a,unsigned view,void *cam){
     if(!use&&!profile266(coat266,(void *)(uptr)word(w,0xf0)))return;
     Coat266 *s=coat266+use;
     const float *m=(const float *)((uptr)(use?h:w)+0xb0);
-    float b[3][3],r[3][3];
+    rail->saya319=use;
+    unsigned plane319=slot==93?planes319(s->model,s->z):0;
+    float (*b)[3]=rail->b,(*r)[3]=rail->r;
     unsigned adj=framing218.actor==a&&byte(a,AREA)==framing218.area&&sample_sequence-framing218.seq<=4&&
         off218(world_radiance_project(framing218.aim[0],view,1))<off218(world_radiance_project(framing218.aim[1],view,1))&&basis218(0,b)&&basis218(1,r);
     WSurfaceVec eye={real(cam,0x40),real(cam,0x44),real(cam,0x48)};
@@ -295,43 +396,31 @@ static void wrap_project266(void *a,unsigned view,void *cam){
         if(!(len<2304.f))carry[0]=carry[1]=carry[2]=0.f;
     }
     unsigned stamp=sample_sequence&65535u;
-    for(unsigned i=0;i<9;i++){
-        float p[3],x[3],y[3],z=s->z*(i?i*.125f:.015f);
-        for(unsigned k=0;k<3;k++){
-            p[k]=m[12+k]-carry[k]+m[k]*s->x[i]+m[k+4]*s->y[i]+m[k+8]*z;
-            if(!(p[k]-real(a,0x40+4*k)>-550.f&&p[k]-real(a,0x40+4*k)<550.f))return;
-            x[k]=p[k]+m[k]*s->rx[i];y[k]=p[k]+m[k+4]*s->ry[i];
-        }
-        if(fork288){
-            /* 159 has a short central sleeve and two long exposed tines.
-               Send both projected rails instead of a single envelope. */
-            static const float tine[9]={0,6,8,9,20,19,17,15,12.5f};
-            for(unsigned k=0;k<3;++k){
-                p[k]=m[12+k]-carry[k]+m[4+k]*1.3f+m[8+k]*z*.985f;
-                x[k]=p[k]+m[k]*tine[i];y[k]=p[k]-m[k]*tine[i];
-            }
-        }
-        WSurfaceVec pt={p[0],p[1],p[2]};
-        float visible=wound_occlusion(pt,surface_sub(eye,pt),zones,nz,65535u);
-        if(np){
-            float cat=wound_occlusion(pt,surface_sub(eye,pt),pets,np,65535u);
-            if(cat<visible){visible=cat;mask|=1u<<i;}
-        }
-        unsigned vis=(unsigned)(255.f*visible+.5f);
-        if(adj){project218(p,b,r);project218(x,b,r);project218(y,b,r);}
-        unsigned center=world_radiance_project(p,view,1),u=world_radiance_project(x,view,1),v=world_radiance_project(y,view,1);
-        if(!center||!u||!v)return;
-        ml_radiance_screen(1477+i*2,center,u,stamp);
-        ml_radiance_screen(1478+i*2,v,1+vis,stamp);
-        if(i==0||i==4||i==8)wrap266[4+i/4]=center;
-    }
+    if(!sections320(a,view,rail,s,m,plane319,use,fork288,path288,slot,adj,carry,
+            eye,zones,nz,pets,np,&mask,stamp,1))return;
+    rail->adj=adj;rail->valid=1;
     unsigned glow=slot==230||slot==79||slot==93||slot==94||slot==96||slot==112||slot==113||slot==100||slot==109;
     // Keep the pose and the projected mesh in the same packet, including during hit stop.
     float pose276=real(a,FRAME);
     unsigned phase276=(pose276>=0.f&&pose276<4095.f)?(unsigned)(pose276*16.f):65535u;
-    ml_radiance_screen(1495,slot+1,(1+closed+2*glow+4*fork288)|(phase276<<8),stamp);
+    // Bits 3 and 4 identify a supported release and a complete free-sheath packet.
+    // Never reconstruct the sheath by mirroring the blade or using a previous pose.
+    unsigned dual=slot==93&&support312.actor==a&&support312.slot==93&&
+        byte(a,AREA)==support312.area&&(support312.model==1||support312.model==2)&&
+        !fork288&&pose276>=0.f&&pose276<34.f;
+    unsigned free320=0;
+    if(dual&&!closed&&pose276>5.f&&h&&h!=w&&word(h,0x30)==(u32)(uptr)a&&
+       word(h,0xf0)&&word(h,0xf0)!=word(w,0xf0)&&
+       profile266(coat266+1,(void *)(uptr)word(h,0xf0))){
+        Coat266 *sc=coat266+1;
+        unsigned unused=0;
+        free320=sections320(a,view,rail,sc,(const float *)((uptr)h+0xb0),
+            planes319(sc->model,sc->z),1,0,path288,slot,adj,carry,
+            eye,zones,nz,pets,np,&unused,stamp,0);
+    }
+    ml_radiance_screen(1495,slot+1,(1+closed+2*glow+4*fork288+8*dual+16*free320)|(phase276<<8),stamp);
     pet274[0]=np;pet274[1]=mask;pet274[2]=slot;if(mask)++pet274[3];++pet274[4];
-    ++wrap266[0];wrap266[1]=slot;wrap266[2]=closed;wrap266[3]=use;wrap266[7]=(unsigned)s->z;
+    ++wrap266[0];wrap266[1]=slot;wrap266[2]=closed;wrap266[3]=use+(plane319<<8);wrap266[7]=(unsigned)s->z;
     for(unsigned i=0;i<8;i++)wrap266[8+i]=((unsigned)(s->rx[i]*10)<<16)|(unsigned)(s->ry[i]*10);
 }
 
